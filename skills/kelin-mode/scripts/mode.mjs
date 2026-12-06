@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const SKILLS_DIR = path.resolve(import.meta.dirname, '..', '..');
 const WORKFLOW_MARKER = '<!-- kelin:workflow:start -->';
-const VALID_HOSTS = new Set(['antigravity', 'codex', 'zcode']);
+const VALID_HOSTS = new Set(['antigravity', 'codex', 'zcode', 'workbuddy']);
 const RUN_ARTIFACTS = [
   'scope.md', 'feature-map.json', 'audit.md', 'goal.md', 'plan.md', 'plan-gate.json',
   'build.md', 'verify.json', 'acceptance.json', 'review.md', 'review.json', 'refine.md',
@@ -260,7 +260,7 @@ const detectCrossModule = (dir, currentMode) => {
 
 const findVerifySkillsInRoot = (projectRoot) => {
   const found = [];
-  for (const rel of ['.zcode/skills', '.agents/skills']) {
+  for (const rel of ['.zcode/skills', '.agents/skills', '.workbuddy/skills', '.codebuddy/skills']) {
     const base = path.join(projectRoot, rel);
     if (!existsSync(base) || !statSync(base).isDirectory()) continue;
     for (const name of readdirSync(base)) {
@@ -275,8 +275,10 @@ const findVerifySkillsInRoot = (projectRoot) => {
 const detectHost = (explicit) => {
   if (explicit) return explicit;
   if (process.env.ZCODE_PLUGIN_ROOT) return 'zcode';
+  if (process.env.CODEBUDDY_PLUGIN_ROOT || process.env.WORKBUDDY_PLUGIN_ROOT) return 'workbuddy';
   if (process.env.PLUGIN_ROOT) return 'antigravity';
   if (existsSync(path.join(homedir(), '.gemini', 'config', 'plugins', 'kelin-stack'))) return 'antigravity';
+  if (existsSync(path.join(homedir(), '.workbuddy', 'plugins', 'marketplaces', 'kelin-stack-market'))) return 'workbuddy';
   if (existsSync(path.join(homedir(), '.codex'))) return 'codex';
   return 'zcode';
 };
@@ -578,7 +580,12 @@ export function runSetup({ root = process.cwd(), host = '', apply = false, withV
     if (!existsSync(genScript)) {
       pushCheck('verify-app', 'unavailable', '未安装 kelin-verify-app（缺少 generate.mjs）');
     } else {
-      const outDir = targetHost === 'zcode' ? path.join(dirRoot, '.zcode', 'skills') : path.join(dirRoot, '.agents', 'skills');
+      const outDir =
+        targetHost === 'zcode'
+          ? path.join(dirRoot, '.zcode', 'skills')
+          : targetHost === 'workbuddy'
+            ? path.join(dirRoot, '.workbuddy', 'skills')
+            : path.join(dirRoot, '.agents', 'skills');
       const genArgs = apply ? ['--root', dirRoot, '--out', outDir, '--write', '--sync'] : ['--root', dirRoot, '--out', outDir];
       const res = spawnSync(process.execPath, [genScript, ...genArgs], { encoding: 'utf8' });
       const detail = res.status === 0 ? (apply ? '已同步本地 verify-* 验证手册' : '可生成本地 verify-* 验证手册') : (res.stderr || res.stdout).trim().slice(0, 160);
@@ -1221,7 +1228,7 @@ function main(argv = process.argv.slice(2)) {
     process.exit(0);
   }
 
-  console.error('Usage: node mode.mjs setup [--root DIR] [--host antigravity|codex|zcode] [--apply] [--with-verify-app] [--with-precommit] [--with-review-policy] | route --task "<text>" [--root DIR] | init [--mode feature|fix|legacy|audit|light|investigate|prototype|resume|babysit] [--task "<text>"] [--cross-module] [--root DIR] | status [--root DIR] | advance [--root DIR] | rewind --reason "<why>" [--root DIR]');
+  console.error('Usage: node mode.mjs setup [--root DIR] [--host antigravity|codex|zcode|workbuddy] [--apply] [--with-verify-app] [--with-precommit] [--with-review-policy] | route --task "<text>" [--root DIR] | init [--mode feature|fix|legacy|audit|light|investigate|prototype|resume|babysit] [--task "<text>"] [--cross-module] [--root DIR] | status [--root DIR] | advance [--root DIR] | rewind --reason "<why>" [--root DIR]');
   process.exit(2);
 }
 

@@ -7,7 +7,7 @@ REPO="$(cd "$(dirname "$0")" && pwd)"
 SRC="$REPO/skills"
 MANIFEST_NAME=".kelin-install.json"
 PLUGIN_NAME="kelin-stack"
-USAGE="用法: ./install.sh --host codex|antigravity|zcode [--scope project|user] [--path DIR] [--subset 'kelin-mode,kelin-plan,...'] [--symlink] [--uninstall] [--clean-legacy] [--dry-run]"
+USAGE="用法: ./install.sh --host codex|antigravity|workbuddy|zcode [--scope project|user] [--path DIR] [--subset 'kelin-mode,kelin-plan,...'] [--symlink] [--uninstall] [--clean-legacy] [--dry-run]"
 
 HOST="" SCOPE="project" TARGET="" SUBSET="" LINK=0 UNINSTALL=0 CLEAN_LEGACY=0 DRY=0
 while [[ $# -gt 0 ]]; do
@@ -103,6 +103,42 @@ if [[ $CLEAN_LEGACY -eq 1 ]]; then
   else
     exit "$rc"
   fi
+fi
+
+# WorkBuddy 用户级默认安装完整原生插件市场（40 skills + 3 agents + 2 hooks + rules）；指定 --subset 时装进 ~/.workbuddy/skills
+if [[ "$HOST" == "workbuddy" && "$SCOPE" == "user" && -z "$SUBSET" ]]; then
+  WB_SCRIPT="$REPO/skills/kelin-mode/scripts/install-workbuddy.mjs"
+  [[ -f "$WB_SCRIPT" ]] || { echo "找不到 ${WB_SCRIPT}"; exit 2; }
+  if [[ $UNINSTALL -eq 1 ]]; then
+    REMOVED_ANY=0
+    WB_ARGS=(--repo "$REPO" --uninstall)
+    [[ $DRY -eq 1 ]] && WB_ARGS+=(--dry-run)
+    rc=0
+    node "$WB_SCRIPT" "${WB_ARGS[@]}" || rc=$?
+    if [[ $rc -eq 0 ]]; then
+      REMOVED_ANY=1
+    elif [[ $rc -ne 3 ]]; then
+      exit "$rc"
+    fi
+    rc=0
+    uninstall_skills_dir "$HOME/.workbuddy/skills" || rc=$?
+    if [[ $rc -eq 0 ]]; then
+      REMOVED_ANY=1
+    elif [[ $rc -ne 3 ]]; then
+      exit "$rc"
+    fi
+    if [[ $REMOVED_ANY -eq 0 ]]; then
+      echo "未找到可卸载的 WorkBuddy 插件或安装清单，不动。"
+    fi
+    exit 0
+  fi
+  if [[ $LINK -eq 1 ]]; then
+    echo "WorkBuddy 完整插件模式不支持 --symlink（避免把 .git 和 ZCode 的 hooks/hooks.json 暴露进插件目录）；请去掉 --symlink，或用 --subset / --scope project。"
+    exit 2
+  fi
+  WB_ARGS=(--repo "$REPO")
+  [[ $DRY -eq 1 ]] && WB_ARGS+=(--dry-run)
+  exec node "$WB_SCRIPT" "${WB_ARGS[@]}"
 fi
 
 # Antigravity 用户级默认安装完整原生插件；指定 --subset 时装进全局 skills 目录
@@ -334,6 +370,8 @@ case "$HOST:$SCOPE" in
   codex:user) DEST="$HOME/.agents/skills" ;;
   antigravity:project) [[ -n "$TARGET" ]] || TARGET="$PWD"; DEST="$TARGET/.agents/skills" ;;
   antigravity:user) DEST="$HOME/.gemini/config/skills" ;;
+  workbuddy:project) [[ -n "$TARGET" ]] || TARGET="$PWD"; DEST="$TARGET/.workbuddy/skills" ;;
+  workbuddy:user) DEST="$HOME/.workbuddy/skills" ;;
   *) echo "不支持的组合: host=${HOST} scope=${SCOPE}"; exit 2 ;;
 esac
 
@@ -430,5 +468,7 @@ mf.write_text(json.dumps(m, ensure_ascii=False, indent=2) + "\n")
 print("manifest:", mf, "entries:", len(m["entries"]))
 PY
 echo "装好了。可选下一步：把 kelin 路由块写进 AGENTS："
-echo "  node \"$SRC/kelin-agents/scripts/ensure-workflow.mjs\" --global $HOST   # 用户级"
+if [[ "$HOST" == "codex" || "$HOST" == "antigravity" ]]; then
+  echo "  node \"$SRC/kelin-agents/scripts/ensure-workflow.mjs\" --global $HOST   # 用户级"
+fi
 echo "  node \"$SRC/kelin-agents/scripts/ensure-workflow.mjs\" \"$TARGET/AGENTS.md\"  # 项目级（如指定了 --path）"

@@ -1,5 +1,14 @@
 # Changelog
 
+# 0.27.0（2026-12-07）
+
+新增 **WorkBuddy 原生完全体插件支持**（底层 CodeBuddy 引擎，40 skills + 3 agents + 2 hooks + 常驻规则，与 Antigravity / ZCode / Codex 同级）：
+
+- **WorkBuddy 清单与市场配置**：新增 `.codebuddy-plugin/plugin.json` 与 `.codebuddy-plugin/marketplace.json`，四份插件清单（`.antigravity-plugin` / `.codebuddy-plugin` / `.zcode-plugin` / `.claude-plugin`）统一升至 `0.27.0`。
+- **WorkBuddy 钩子与 Node 定位器**：新增 `hooks/workbuddy-hooks.json`（原生 `command` 类型，使用 `${CODEBUDDY_PLUGIN_ROOT}`）与可执行脚本 `hooks/run-node.sh`（按 `WORKBUDDY_EXTRA_PATHS` → `~/.workbuddy/binaries/node/versions/*` → `PATH` / 常见路径依次查找，解决桌面版 WorkBuddy 无登录壳 PATH 找不到 Node 的问题）；升级 `hooks/session-start.mjs` 与 `hooks/pre-tool-use.mjs` 原生识别 `--host workbuddy`、`CODEBUDDY_PLUGIN_ROOT` / `CODEBUDDY_PROJECT_DIR` / `CODEBUDDY_WORKSPACE_ROOT`、`.workbuddy/skills` 验证技能发现以及 `create_file` / `replace_string_in_file` / `multi_replace_string_in_file` 写工具别名。
+- **一键完全体安装与卸载**：新增 `skills/kelin-mode/scripts/install-workbuddy.mjs` 并接入 `install.sh --host workbuddy`——用户级默认将干净副本安装至 `~/.workbuddy/plugins/marketplaces/kelin-stack-market/plugins/kelin-stack/`（将 `hooks/workbuddy-hooks.json` 落为 `hooks/hooks.json`、规范化 3 个子代理 frontmatter、生成 `rules/kelin-stack.mdc`、排除 `.git` 与 ZCode/Antigravity 钩子），并原子合并登记 `~/.workbuddy/plugins/known_marketplaces.json` 与 `~/.workbuddy/settings.json` 的 `enabledPlugins`；支持 `--dry-run`、`--uninstall`、`--subset` 与 `--scope project`（`.workbuddy/skills`）；拒绝符号链接链、损坏 JSON 或未知目录覆盖。
+- **全套门禁、冒烟与文档对齐**：`mode.mjs`、`prefs.mjs`、`offline-check.mjs`、`catalog.mjs`、`registry.json`、`neat-check.mjs`、`release.mjs`、`kelin-policy.json` 与 `verify-stack.mjs smoke --host workbuddy` 全部纳入 WorkBuddy；新增 `skills/kelin-verify-stack/tests/workbuddy-plugin.test.mjs` 回归测试，并更新 `README.md`、`AGENTS.md`、`docs/support-matrix.md`。
+
 # 0.26.1（2026-12-07）
 
 补齐 `kelin-plan` 规划期的按需线上调研规则，减少技术选型与第三方集成时依赖过时记忆或重复造轮子：

@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>给 AI 编程代理装上工程门禁：想清楚、先测试、拿证据验收、自审留指纹，再交出去。</strong><br>
-  一套 <code>skills/</code> + <code>agents/</code> + <code>hooks/</code> 源码，同时支持 Antigravity 原生插件、ZCode 插件市场与 Codex。
+  一套 <code>skills/</code> + <code>agents/</code> + <code>hooks/</code> 源码，同时支持 Antigravity、WorkBuddy、ZCode 与 Codex 四宿主。
 </p>
 
 <p align="center">
@@ -80,7 +80,7 @@ $ node skills/kelin-health/scripts/health.mjs --root .
 
 ## 日常只记两句话
 
-安装后，Antigravity 与 ZCode 在新会话会自动注入当前工作区状态与入口（Codex 通过 `ensure-workflow.mjs` 写入 `AGENTS.md` 路由块触发）。不用背 40 个命令名：
+安装后，Antigravity、WorkBuddy 与 ZCode 在新会话会自动注入当前工作区状态与入口（Codex 通过 `ensure-workflow.mjs` 写入 `AGENTS.md` 路由块触发）。不用背 40 个命令名：
 
 1. **新仓库接入**：说 **`kelin mode setup`**（在仓库根运行对应 `node skills/kelin-mode/scripts/mode.mjs setup --root .`；装为插件后由 Agent 自动定位 `$SKILL_DIR` 执行）。先只读预览缺什么（`AGENTS.md`、`.gitignore`、`kelin-policy.json`、本地验证手册、`pre-commit`、内存预算与安全钩子），确认后再加 `--apply` 写入。
 2. **直接交办任务**：说 **`用 kelin mode 帮我做 <需求>`**，自动运行 `route` 判定模式并挂载当前阶段配套 skill（模糊需求先触发 `kelin-grill` 问透，前端带上 `kelin-ui`），缺产物就不允许 `advance`。
@@ -132,7 +132,7 @@ $ node skills/kelin-health/scripts/health.mjs --root .
 
 ## 按宿主安装
 
-三宿主共用同一套 `skills/`、`agents/` 与钩子脚本。安装器幂等、写入前打印目标清单、不覆盖非 `kelin-*` 内容，`--uninstall` 只清理清单自有条目。各宿主能力边界与实测版本见 [跨宿主支持矩阵](docs/support-matrix.md)。
+四宿主共用同一套 `skills/`、`agents/` 与钩子脚本。安装器幂等、写入前打印目标清单、不覆盖非 `kelin-*` 内容，`--uninstall` 只清理清单自有条目。各宿主能力边界与实测版本见 [跨宿主支持矩阵](docs/support-matrix.md)。
 
 ### Antigravity（原生插件，推荐）
 
@@ -178,17 +178,26 @@ node skills/kelin-agents/scripts/ensure-workflow.mjs --global codex --dry-run
 ./install.sh --host codex --scope user --uninstall
 ```
 
-装完重启 ZCode（Antigravity 下轮热加载生效），输入 `kelin-plan` 或 `/kelin-plan` 即可调用。
+### WorkBuddy（原生完全体插件，推荐）
 
-<details>
-<summary>给 WorkBuddy 用（手动复制 skill 目录）</summary>
+```sh
+git clone https://github.com/kelinpan0524-cell/kelin-stack.git && cd kelin-stack
 
-- **纯指令类 skill**（`plan`、`review`、`principles` 等）：将 `skills/<名字>/` 复制到 `~/.workbuddy/skills/` 或项目 `.workbuddy/skills/`。
-- **带脚本的 skill**（`map`、`verify`、`agents`、`guard`、`ci` 等）：脚本使用零依赖 Node，且通过 `$SKILL_DIR` 自定位。
-- **插件清单**：仓内已提供 `.zcode-plugin` / `.claude-plugin` / `.cursor-plugin` / `.antigravity-plugin` 四份清单，如需补充 WorkBuddy 清单可提供对应字段。
-- 注意：`kelin-verify-stack`（含 `verify-stack run --all`）依赖 ZCode CLI；无 ZCode 环境可跑 `offline-check.mjs` 与 `node --test`，Antigravity 环境另跑 `agy plugin validate`。
+# 完整原生插件（40 skills + 3 agents + SessionStart/PreToolUse 钩子 + 常驻规则）
+# 自动装到 ~/.workbuddy/plugins/marketplaces/kelin-stack-market/ 并登记启用
+./install.sh --host workbuddy --scope user --dry-run
+./install.sh --host workbuddy --scope user
 
-</details>
+# 只装指定子集到 ~/.workbuddy/skills/，或装到单个项目 .workbuddy/skills/
+./install.sh --host workbuddy --scope user --subset "kelin-mode,kelin-plan,kelin-verify,kelin-review"
+./install.sh --host workbuddy --scope project --path /path/to/your-project
+
+# 安全卸载（仅移除 kelin-stack 市场目录与登记项，不碰其他插件和配置）
+./install.sh --host workbuddy --scope user --uninstall
+```
+
+装完重启 WorkBuddy / ZCode（Antigravity 下轮热加载生效），输入 `kelin-plan` 或 `/kelin-plan` 即可调用。
+注意：`kelin-verify-stack`（含 `verify-stack run --all`）依赖 ZCode CLI；无 ZCode 环境可跑 `offline-check.mjs`、`node --test` 与 `verify-stack.mjs smoke --host workbuddy`。
 
 ---
 
@@ -262,6 +271,7 @@ node skills/kelin-docs/scripts/doc-coverage.mjs --root . --check
 node skills/kelin-mode/scripts/policy-check.mjs kelin-policy.json
 node skills/kelin-verify-stack/scripts/verify-stack.mjs smoke --host antigravity
 node skills/kelin-verify-stack/scripts/verify-stack.mjs smoke --host codex
+node skills/kelin-verify-stack/scripts/verify-stack.mjs smoke --host workbuddy
 agy plugin validate .
 ```
 
@@ -290,11 +300,12 @@ node skills/kelin-verify-stack/scripts/verify-stack.mjs run --changed skills/kel
 ```text
 kelin-stack/
 ├── .antigravity-plugin/ # Antigravity 原生插件清单
+├── .codebuddy-plugin/   # WorkBuddy / CodeBuddy 原生插件与市场清单
 ├── .zcode-plugin/       # ZCode 插件清单
 ├── .claude-plugin/      # Claude Code 插件与市场清单
 ├── .cursor-plugin/      # Cursor 市场清单
 ├── hooks.json           # Antigravity 根钩子声明（SessionStart + PreToolUse）
-├── hooks/               # 跨宿主钩子脚本 + ZCode hooks/hooks.json
+├── hooks/               # 跨宿主钩子脚本、run-node.sh、ZCode hooks.json 与 WorkBuddy workbuddy-hooks.json
 ├── rules/               # Antigravity 常驻规则（AGENTS.md）
 ├── assets/              # 插件图标（logo.svg）与 README 视觉资产（assets/readme/）
 ├── skills/              # 40 个 skill，完整索引见 docs/skills.md

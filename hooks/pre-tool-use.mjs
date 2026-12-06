@@ -8,6 +8,7 @@ import { decidePath, freezeFile } from '../skills/kelin-safety/scripts/freeze-li
 const hostIndex = process.argv.indexOf('--host');
 const hostArg = hostIndex >= 0 ? process.argv[hostIndex + 1] || '' : '';
 const explicitAgy = hostArg === 'antigravity';
+const explicitWb = hostArg === 'workbuddy';
 const VALID_SAFETY = new Set(['off', 'relaxed', 'strict']);
 
 const safetyMode = () => {
@@ -30,7 +31,13 @@ const safetyMode = () => {
 
 // In Antigravity PreToolUse, "ask" defers to normal host permission/whitelist rules without auto-approving.
 const agyDefer = () => process.stdout.write(JSON.stringify({ decision: 'ask' }));
-const agyEnvHint = Boolean(process.env.PLUGIN_ROOT) && !process.env.ZCODE_PLUGIN_ROOT && !process.env.CLAUDE_PLUGIN_ROOT;
+const agyEnvHint =
+  !hostArg &&
+  Boolean(process.env.PLUGIN_ROOT) &&
+  !process.env.ZCODE_PLUGIN_ROOT &&
+  !process.env.CODEBUDDY_PLUGIN_ROOT &&
+  !process.env.WORKBUDDY_PLUGIN_ROOT &&
+  !process.env.CLAUDE_PLUGIN_ROOT;
 
 const MODE = safetyMode();
 if (MODE === 'off' && !explicitAgy && !agyEnvHint) process.exit(0);
@@ -83,8 +90,23 @@ const containsPath = (parent, child) => {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 };
 
+const nonAgyBaseDir = () =>
+  explicitWb
+    ? process.env.CODEBUDDY_PROJECT_DIR ||
+      process.env.CODEBUDDY_WORKSPACE_ROOT ||
+      process.env.WORKBUDDY_PROJECT_DIR ||
+      eventCwd ||
+      process.cwd()
+    : process.env.ZCODE_PROJECT_DIR ||
+      process.env.CODEBUDDY_PROJECT_DIR ||
+      process.env.CODEBUDDY_WORKSPACE_ROOT ||
+      process.env.WORKBUDDY_PROJECT_DIR ||
+      process.env.CLAUDE_PROJECT_DIR ||
+      eventCwd ||
+      process.cwd();
+
 const pickFreezeRoot = (execDir) => {
-  if (!isAgy) return process.env.ZCODE_PROJECT_DIR || process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  if (!isAgy) return nonAgyBaseDir();
   const enclosing = workspaceList.filter((ws) => containsPath(ws, execDir || eventCwd));
   const candidates = [...enclosing, ...workspaceList, eventCwd, execDir].filter(Boolean);
   const unique = [...new Set(candidates)];
@@ -93,9 +115,7 @@ const pickFreezeRoot = (execDir) => {
 };
 
 const resolveExecDir = () => {
-  const base = isAgy
-    ? eventCwd || workspaceList[0] || ''
-    : process.env.ZCODE_PROJECT_DIR || process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  const base = isAgy ? eventCwd || workspaceList[0] || '' : nonAgyBaseDir();
   const explicitCwd = typeof toolArgs.Cwd === 'string' ? toolArgs.Cwd : typeof toolArgs.cwd === 'string' ? toolArgs.cwd : '';
   if (!explicitCwd) return base;
   if (explicitCwd === '~' || explicitCwd.startsWith('~/')) return path.join(homedir(), explicitCwd.slice(1));
@@ -114,6 +134,9 @@ const WRITE_TOOLS = new Set([
   'Edit',
   'ApplyPatch',
   'MultiEdit',
+  'create_file',
+  'replace_string_in_file',
+  'multi_replace_string_in_file',
   'write_file',
   'edit_file',
   'write_to_file',
@@ -143,10 +166,10 @@ if (SHELL_TOOLS.has(tool)) {
     }
   }
 } else if (WRITE_TOOLS.has(tool)) {
-  const base = isAgy ? eventCwd || workspaceList[0] || '' : process.env.ZCODE_PROJECT_DIR || process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  const base = isAgy ? eventCwd || workspaceList[0] || '' : nonAgyBaseDir();
   const freezeRoot = pickFreezeRoot(base);
   if (freezeRoot) {
-    const filePath = [toolArgs.Path, toolArgs.path, toolArgs.TargetFile, toolArgs.file_path].find((v) => typeof v === 'string') || '';
+    const filePath = [toolArgs.Path, toolArgs.path, toolArgs.TargetFile, toolArgs.file_path, toolArgs.filePath].find((v) => typeof v === 'string') || '';
     result = decidePath(freezeRoot, resolveTarget(base || freezeRoot, filePath));
   }
 }

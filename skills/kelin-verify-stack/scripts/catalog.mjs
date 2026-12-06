@@ -154,7 +154,7 @@ async function checkHooks(ctx) {
   if (!(await pathExists(dir))) {
     return { feature: `${ctx.harness}:hooks`, kind: 'static', ok: true, applicable: false, assertions: [assertion('hooks-shipped', true, 'not shipped')], details: {} };
   }
-  const candidates = ['hooks/hooks.json', 'hooks.json'].map((rel) => path.join(ctx.pluginRoot, rel)).filter((file) => existsSync(file));
+  const candidates = ['hooks/hooks.json', 'hooks.json', 'hooks/workbuddy-hooks.json'].map((rel) => path.join(ctx.pluginRoot, rel)).filter((file) => existsSync(file));
   const assertions = [assertion('hooks-declared', candidates.length > 0, candidates.map((file) => path.relative(ctx.pluginRoot, file)).join(',') || 'none')];
   const rows = [];
   for (const file of candidates) {
@@ -596,7 +596,9 @@ async function checkTools(ctx) {
   if (existsSync(installScript)) {
     const dry = await run('bash', [installScript, '--host', 'antigravity', '--scope', 'user', '--dry-run'], { timeoutMs: 30_000 });
     assertions.push(assertion('install-sh:agy-dry-run', dry.code === 0 && dry.stdout.includes('kelin-stack'), `exit ${dry.code}`));
-    rows.push({ tool: 'install.sh', dryRunExit: dry.code });
+    const wbDry = await run('bash', [installScript, '--host', 'workbuddy', '--scope', 'user', '--dry-run'], { timeoutMs: 30_000 });
+    assertions.push(assertion('install-sh:wb-dry-run', wbDry.code === 0 && wbDry.stdout.includes('kelin-stack'), `exit ${wbDry.code}`));
+    rows.push({ tool: 'install.sh', dryRunExit: dry.code, wbDryRunExit: wbDry.code });
   }
   if (!rows.length) {
     return { feature: `${ctx.harness}:tools`, kind: 'static', ok: true, applicable: false, assertions: [assertion('tools-shipped', true, 'no known shipped tool found')], details: {} };

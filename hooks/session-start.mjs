@@ -7,6 +7,13 @@ import { PHASES_BY_MODE, PHASE_TABLE, phaseMeta, resolvePhase } from '../skills/
 const hostIndex = process.argv.indexOf('--host');
 const hostArg = hostIndex >= 0 ? process.argv[hostIndex + 1] || '' : '';
 const explicitAgy = hostArg === 'antigravity';
+const explicitWb = hostArg === 'workbuddy';
+const hasNonAgyPluginEnv = Boolean(
+  process.env.ZCODE_PLUGIN_ROOT ||
+    process.env.CODEBUDDY_PLUGIN_ROOT ||
+    process.env.WORKBUDDY_PLUGIN_ROOT ||
+    process.env.CLAUDE_PLUGIN_ROOT,
+);
 
 const VALID_MODES = new Set(Object.keys(PHASES_BY_MODE));
 const VALID_PHASES = new Set(Object.keys(PHASE_TABLE));
@@ -18,7 +25,7 @@ process.stdin.setEncoding('utf8');
 for await (const chunk of process.stdin) raw += chunk;
 
 const invalidExit = () => {
-  if (explicitAgy || (Boolean(process.env.PLUGIN_ROOT) && !process.env.ZCODE_PLUGIN_ROOT && !process.env.CLAUDE_PLUGIN_ROOT)) {
+  if (explicitAgy || (!hostArg && Boolean(process.env.PLUGIN_ROOT) && !hasNonAgyPluginEnv)) {
     process.stdout.write('{}');
   }
   process.exit(0);
@@ -35,23 +42,45 @@ if (!input || typeof input !== 'object' || Array.isArray(input)) invalidExit();
 const isAgy =
   explicitAgy ||
   (!hostArg &&
-    (Array.isArray(input.workspacePaths) ||
-      (Boolean(process.env.PLUGIN_ROOT) && !process.env.ZCODE_PLUGIN_ROOT && !process.env.CLAUDE_PLUGIN_ROOT)));
+    (Array.isArray(input.workspacePaths) || (Boolean(process.env.PLUGIN_ROOT) && !hasNonAgyPluginEnv)));
 
-const pluginRoot =
-  process.env.PLUGIN_ROOT ||
-  process.env.ZCODE_PLUGIN_ROOT ||
-  process.env.CLAUDE_PLUGIN_ROOT ||
-  path.resolve(import.meta.dirname, '..');
+const pluginRoot = explicitWb
+  ? process.env.CODEBUDDY_PLUGIN_ROOT ||
+    process.env.WORKBUDDY_PLUGIN_ROOT ||
+    path.resolve(import.meta.dirname, '..')
+  : process.env.PLUGIN_ROOT ||
+    process.env.ZCODE_PLUGIN_ROOT ||
+    process.env.CODEBUDDY_PLUGIN_ROOT ||
+    process.env.WORKBUDDY_PLUGIN_ROOT ||
+    process.env.CLAUDE_PLUGIN_ROOT ||
+    path.resolve(import.meta.dirname, '..');
 
 const firstWorkspace = Array.isArray(input.workspacePaths) && typeof input.workspacePaths[0] === 'string' ? input.workspacePaths[0] : '';
 const eventCwd = typeof input.cwd === 'string' ? input.cwd : '';
 const projectDir = isAgy
   ? eventCwd || firstWorkspace || ''
-  : process.env.ZCODE_PROJECT_DIR || process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  : explicitWb
+    ? process.env.CODEBUDDY_PROJECT_DIR ||
+      process.env.CODEBUDDY_WORKSPACE_ROOT ||
+      process.env.WORKBUDDY_PROJECT_DIR ||
+      eventCwd ||
+      process.cwd()
+    : process.env.ZCODE_PROJECT_DIR ||
+      process.env.CODEBUDDY_PROJECT_DIR ||
+      process.env.CODEBUDDY_WORKSPACE_ROOT ||
+      process.env.WORKBUDDY_PROJECT_DIR ||
+      process.env.CLAUDE_PROJECT_DIR ||
+      eventCwd ||
+      process.cwd();
 
 const readVersion = () => {
-  for (const rel of ['.antigravity-plugin/plugin.json', '.zcode-plugin/plugin.json', '.claude-plugin/plugin.json', 'plugin.json']) {
+  for (const rel of [
+    '.antigravity-plugin/plugin.json',
+    '.codebuddy-plugin/plugin.json',
+    '.zcode-plugin/plugin.json',
+    '.claude-plugin/plugin.json',
+    'plugin.json',
+  ]) {
     const file = path.join(pluginRoot, rel);
     if (!existsSync(file)) continue;
     try {
@@ -94,7 +123,7 @@ const readState = () => {
 const findVerifySkills = () => {
   if (!projectDir) return [];
   const found = [];
-  for (const rel of ['.zcode/skills', '.agents/skills']) {
+  for (const rel of ['.zcode/skills', '.agents/skills', '.workbuddy/skills', '.codebuddy/skills']) {
     const dir = path.join(projectDir, rel);
     if (!existsSync(dir)) continue;
     let entries = [];

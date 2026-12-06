@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { parseFrontmatter, validateRegistry } from './core.mjs';
@@ -8,7 +8,7 @@ const root = path.resolve(import.meta.dirname, '..', '..', '..');
 const problems = [];
 const fail = (message) => problems.push(message);
 
-const manifests = ['.antigravity-plugin/plugin.json', '.zcode-plugin/plugin.json', '.claude-plugin/plugin.json', '.cursor-plugin/plugin.json']
+const manifests = ['.antigravity-plugin/plugin.json', '.codebuddy-plugin/plugin.json', '.zcode-plugin/plugin.json', '.claude-plugin/plugin.json', '.cursor-plugin/plugin.json']
   .filter((rel) => existsSync(path.join(root, rel)));
 
 if (!manifests.length) fail('no plugin manifest');
@@ -27,7 +27,7 @@ for (const rel of manifests) {
 }
 if (new Set(identities).size > 1) fail(`manifest versions disagree: ${identities.join(', ')}`);
 
-for (const hookRel of ['hooks/hooks.json', 'hooks.json']) {
+for (const hookRel of ['hooks/hooks.json', 'hooks.json', 'hooks/workbuddy-hooks.json']) {
   const hookFile = path.join(root, hookRel);
   if (!existsSync(hookFile)) continue;
   try {
@@ -78,6 +78,43 @@ if (manifests.includes('.antigravity-plugin/plugin.json')) {
     const body = (await readFile(rulesFile, 'utf8')).trim();
     if (!body) fail('rules/AGENTS.md: empty');
     if (body.startsWith('---')) fail('rules/AGENTS.md: must not contain frontmatter');
+  }
+}
+
+if (manifests.includes('.codebuddy-plugin/plugin.json')) {
+  const wbMarketFile = path.join(root, '.codebuddy-plugin', 'marketplace.json');
+  if (!existsSync(wbMarketFile)) {
+    fail('.codebuddy-plugin/marketplace.json: required for WorkBuddy marketplace');
+  } else {
+    try {
+      const m = JSON.parse(await readFile(wbMarketFile, 'utf8'));
+      if (!m?.name || !Array.isArray(m?.plugins) || !m.plugins.some((p) => p?.name === 'kelin-stack')) {
+        fail('.codebuddy-plugin/marketplace.json: missing kelin-stack plugin entry');
+      }
+    } catch (error) {
+      fail(`.codebuddy-plugin/marketplace.json: ${error.message}`);
+    }
+  }
+  const wbHooksFile = path.join(root, 'hooks', 'workbuddy-hooks.json');
+  if (!existsSync(wbHooksFile)) {
+    fail('hooks/workbuddy-hooks.json: required for WorkBuddy native plugin');
+  } else {
+    try {
+      const parsed = JSON.parse(await readFile(wbHooksFile, 'utf8'));
+      const hs = parsed?.hooks || {};
+      const ssOk = Array.isArray(hs.SessionStart) && hs.SessionStart.some((g) => Array.isArray(g?.hooks) && g.hooks.some((h) => h?.type === 'command' && typeof h?.command === 'string' && h.command.includes('${CODEBUDDY_PLUGIN_ROOT}')));
+      const ptuOk = Array.isArray(hs.PreToolUse) && hs.PreToolUse.some((g) => typeof g?.matcher === 'string' && Array.isArray(g?.hooks) && g.hooks.some((h) => h?.type === 'command' && typeof h?.command === 'string' && h.command.includes('${CODEBUDDY_PLUGIN_ROOT}')));
+      if (!ssOk) fail('hooks/workbuddy-hooks.json: missing active command SessionStart handler');
+      if (!ptuOk) fail('hooks/workbuddy-hooks.json: missing active command PreToolUse handler');
+    } catch (error) {
+      fail(`hooks/workbuddy-hooks.json: ${error.message}`);
+    }
+  }
+  const runNodeFile = path.join(root, 'hooks', 'run-node.sh');
+  if (!existsSync(runNodeFile)) {
+    fail('hooks/run-node.sh: required for WorkBuddy hook node resolution');
+  } else if ((statSync(runNodeFile).mode & 0o111) === 0) {
+    fail('hooks/run-node.sh: must be executable');
   }
 }
 
