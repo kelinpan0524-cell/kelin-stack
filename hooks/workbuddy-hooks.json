@@ -15,7 +15,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|Write|Edit|MultiEdit|create_file|replace_string_in_file|multi_replace_string_in_file",
+        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|create_file|replace_string_in_file|multi_replace_string_in_file",
         "hooks": [
           {
             "type": "command",

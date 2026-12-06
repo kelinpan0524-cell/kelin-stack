@@ -105,7 +105,18 @@ if [[ $CLEAN_LEGACY -eq 1 ]]; then
   fi
 fi
 
-# WorkBuddy 用户级默认安装完整原生插件市场（40 skills + 3 agents + 2 hooks + rules）；指定 --subset 时装进 ~/.workbuddy/skills
+guard_workbuddy_skills_dir() {
+  local dir="$1"
+  local parent
+  parent="$(dirname "$dir")"
+  if [[ -L "$parent" || -L "$dir" ]]; then
+    echo "拒绝操作 WorkBuddy 符号链接技能目录: ${dir}（保护外部共享目录不被误写或误删）" >&2
+    return 1
+  fi
+  return 0
+}
+
+# WorkBuddy 用户级默认安装完整原生插件市场（40 skills + 3 agents + 2 hooks）；指定 --subset 时装进 ~/.workbuddy/skills
 if [[ "$HOST" == "workbuddy" && "$SCOPE" == "user" && -z "$SUBSET" ]]; then
   WB_SCRIPT="$REPO/skills/kelin-mode/scripts/install-workbuddy.mjs"
   [[ -f "$WB_SCRIPT" ]] || { echo "找不到 ${WB_SCRIPT}"; exit 2; }
@@ -120,6 +131,7 @@ if [[ "$HOST" == "workbuddy" && "$SCOPE" == "user" && -z "$SUBSET" ]]; then
     elif [[ $rc -ne 3 ]]; then
       exit "$rc"
     fi
+    guard_workbuddy_skills_dir "$HOME/.workbuddy/skills" || exit 1
     rc=0
     uninstall_skills_dir "$HOME/.workbuddy/skills" || rc=$?
     if [[ $rc -eq 0 ]]; then
@@ -370,8 +382,8 @@ case "$HOST:$SCOPE" in
   codex:user) DEST="$HOME/.agents/skills" ;;
   antigravity:project) [[ -n "$TARGET" ]] || TARGET="$PWD"; DEST="$TARGET/.agents/skills" ;;
   antigravity:user) DEST="$HOME/.gemini/config/skills" ;;
-  workbuddy:project) [[ -n "$TARGET" ]] || TARGET="$PWD"; DEST="$TARGET/.workbuddy/skills" ;;
-  workbuddy:user) DEST="$HOME/.workbuddy/skills" ;;
+  workbuddy:project) [[ -n "$TARGET" ]] || TARGET="$PWD"; DEST="$TARGET/.workbuddy/skills"; guard_workbuddy_skills_dir "$DEST" || exit 1 ;;
+  workbuddy:user) DEST="$HOME/.workbuddy/skills"; guard_workbuddy_skills_dir "$DEST" || exit 1 ;;
   *) echo "不支持的组合: host=${HOST} scope=${SCOPE}"; exit 2 ;;
 esac
 

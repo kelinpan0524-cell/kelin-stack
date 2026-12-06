@@ -134,6 +134,7 @@ const WRITE_TOOLS = new Set([
   'Edit',
   'ApplyPatch',
   'MultiEdit',
+  'NotebookEdit',
   'create_file',
   'replace_string_in_file',
   'multi_replace_string_in_file',
@@ -169,7 +170,7 @@ if (SHELL_TOOLS.has(tool)) {
   const base = isAgy ? eventCwd || workspaceList[0] || '' : nonAgyBaseDir();
   const freezeRoot = pickFreezeRoot(base);
   if (freezeRoot) {
-    const filePath = [toolArgs.Path, toolArgs.path, toolArgs.TargetFile, toolArgs.file_path, toolArgs.filePath].find((v) => typeof v === 'string') || '';
+    const filePath = [toolArgs.Path, toolArgs.path, toolArgs.TargetFile, toolArgs.file_path, toolArgs.filePath, toolArgs.notebook_path].find((v) => typeof v === 'string') || '';
     result = decidePath(freezeRoot, resolveTarget(base || freezeRoot, filePath));
   }
 }

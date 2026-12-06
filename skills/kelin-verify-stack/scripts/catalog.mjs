@@ -594,9 +594,10 @@ async function checkTools(ctx) {
   }
   const installScript = path.join(ctx.pluginRoot, 'install.sh');
   if (existsSync(installScript)) {
-    const dry = await run('bash', [installScript, '--host', 'antigravity', '--scope', 'user', '--dry-run'], { timeoutMs: 30_000 });
+    const isolatedEnv = { ...process.env, HOME: ctx.tempDir };
+    const dry = await run('bash', [installScript, '--host', 'antigravity', '--scope', 'user', '--dry-run'], { timeoutMs: 30_000, env: isolatedEnv });
     assertions.push(assertion('install-sh:agy-dry-run', dry.code === 0 && dry.stdout.includes('kelin-stack'), `exit ${dry.code}`));
-    const wbDry = await run('bash', [installScript, '--host', 'workbuddy', '--scope', 'user', '--dry-run'], { timeoutMs: 30_000 });
+    const wbDry = await run('bash', [installScript, '--host', 'workbuddy', '--scope', 'user', '--dry-run'], { timeoutMs: 30_000, env: isolatedEnv });
     assertions.push(assertion('install-sh:wb-dry-run', wbDry.code === 0 && wbDry.stdout.includes('kelin-stack'), `exit ${wbDry.code}`));
     rows.push({ tool: 'install.sh', dryRunExit: dry.code, wbDryRunExit: wbDry.code });
   }

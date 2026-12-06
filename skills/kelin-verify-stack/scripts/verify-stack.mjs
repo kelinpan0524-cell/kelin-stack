@@ -658,44 +658,55 @@ export async function runSmoke(options) {
         Boolean(wbHooks?.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command?.includes('${CODEBUDDY_PLUGIN_ROOT}'));
       record('wb-manifest-hooks', wb?.name === 'kelin-stack' && marketOk && hooksOk, hooksOk ? 'manifest+marketplace+hooks valid' : 'invalid workbuddy config');
 
-      const runNode = path.join(pluginRoot, 'hooks', 'run-node.sh');
-      const wbEnv = { ...baseEnv, CODEBUDDY_PLUGIN_ROOT: pluginRoot, CODEBUDDY_PROJECT_DIR: wsDir };
-      const ss = spawnSync(runNode, [path.join(pluginRoot, 'hooks', 'session-start.mjs'), '--host', 'workbuddy'], {
-        encoding: 'utf8',
-        input: JSON.stringify({ hook_event_name: 'SessionStart', cwd: wsDir }),
-        env: wbEnv,
-      });
+      const dry = spawnSync('bash', [path.join(pluginRoot, 'install.sh'), '--host', 'workbuddy', '--scope', 'user', '--dry-run'], { encoding: 'utf8', env: baseEnv });
+      const inst = spawnSync('bash', [path.join(pluginRoot, 'install.sh'), '--host', 'workbuddy', '--scope', 'user'], { encoding: 'utf8', env: baseEnv });
+      const installedPlugin = path.join(fakeHome, '.workbuddy', 'plugins', 'marketplaces', 'kelin-stack-market', 'plugins', 'kelin-stack');
+      const installedHooksPath = path.join(installedPlugin, 'hooks', 'hooks.json');
+      const installedHooks = inst.status === 0 && existsSync(installedHooksPath) ? JSON.parse(await readFile(installedHooksPath, 'utf8')) : null;
+      const ssCmd = installedHooks?.hooks?.SessionStart?.[0]?.hooks?.[0]?.command || '';
+      const ptuMatcher = installedHooks?.hooks?.PreToolUse?.[0]?.matcher || '';
+      const ptuCmd = installedHooks?.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command || '';
+
+      const wbEnv = { ...baseEnv, CODEBUDDY_PLUGIN_ROOT: installedPlugin, CODEBUDDY_PROJECT_DIR: wsDir };
+      const ss = ssCmd
+        ? spawnSync('/bin/sh', ['-c', ssCmd], {
+            encoding: 'utf8',
+            input: JSON.stringify({ hook_event_name: 'SessionStart', cwd: wsDir }),
+            env: wbEnv,
+          })
+        : { status: 1, stdout: '', stderr: 'missing installed SessionStart command' };
       let ssOk = ss.status === 0;
       try {
         const ctx = JSON.parse(ss.stdout)?.hookSpecificOutput?.additionalContext || '';
-        ssOk = ssOk && ctx.includes('mode=light phase=intake');
+        ssOk = ssOk && ctx.includes('mode=light phase=intake') && ctx.includes('kelin-stack');
       } catch {
         ssOk = false;
       }
-      record('wb-session-start', ssOk, ssOk ? 'additionalContext ok' : (ss.stderr || ss.stdout).trim().slice(0, 160));
+      record('wb-session-start', ssOk, ssOk ? 'installed hook additionalContext ok' : (ss.stderr || ss.stdout).trim().slice(0, 160));
 
       const ptuEnv = { ...wbEnv, KELIN_SAFETY: 'strict' };
-      const ptuDeny = spawnSync(runNode, [path.join(pluginRoot, 'hooks', 'pre-tool-use.mjs'), '--host', 'workbuddy'], {
-        encoding: 'utf8',
-        input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf /' }, cwd: wsDir }),
-        env: ptuEnv,
-      });
-      const ptuAllow = spawnSync(runNode, [path.join(pluginRoot, 'hooks', 'pre-tool-use.mjs'), '--host', 'workbuddy'], {
-        encoding: 'utf8',
-        input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: wsDir }),
-        env: ptuEnv,
-      });
-      let ptuOk = ptuDeny.status === 0 && ptuAllow.status === 0 && ptuAllow.stdout === '';
+      const ptuDeny = ptuCmd
+        ? spawnSync('/bin/sh', ['-c', ptuCmd], {
+            encoding: 'utf8',
+            input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf /' }, cwd: wsDir }),
+            env: ptuEnv,
+          })
+        : { status: 1, stdout: '', stderr: 'missing installed PreToolUse command' };
+      const ptuAllow = ptuCmd
+        ? spawnSync('/bin/sh', ['-c', ptuCmd], {
+            encoding: 'utf8',
+            input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: wsDir }),
+            env: ptuEnv,
+          })
+        : { status: 1, stdout: '', stderr: 'missing installed PreToolUse command' };
+      let ptuOk = ptuDeny.status === 0 && ptuAllow.status === 0 && ptuAllow.stdout === '' && ptuMatcher.includes('NotebookEdit');
       try {
         ptuOk = ptuOk && JSON.parse(ptuDeny.stdout)?.hookSpecificOutput?.permissionDecision === 'deny';
       } catch {
         ptuOk = false;
       }
-      record('wb-pre-tool-use', ptuOk, ptuOk ? 'deny+allow verified' : 'pre-tool-use mismatch');
+      record('wb-pre-tool-use', ptuOk, ptuOk ? 'installed hook deny+allow+matcher verified' : 'pre-tool-use mismatch');
 
-      const dry = spawnSync('bash', [path.join(pluginRoot, 'install.sh'), '--host', 'workbuddy', '--scope', 'user', '--dry-run'], { encoding: 'utf8', env: baseEnv });
-      const inst = spawnSync('bash', [path.join(pluginRoot, 'install.sh'), '--host', 'workbuddy', '--scope', 'user'], { encoding: 'utf8', env: baseEnv });
-      const installedPlugin = path.join(fakeHome, '.workbuddy', 'plugins', 'marketplaces', 'kelin-stack-market', 'plugins', 'kelin-stack');
       const uninst = spawnSync('bash', [path.join(pluginRoot, 'install.sh'), '--host', 'workbuddy', '--scope', 'user', '--uninstall'], { encoding: 'utf8', env: baseEnv });
       const instOk =
         dry.status === 0 &&

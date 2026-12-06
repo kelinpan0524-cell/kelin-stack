@@ -183,7 +183,7 @@ node skills/kelin-agents/scripts/ensure-workflow.mjs --global codex --dry-run
 ```sh
 git clone https://github.com/kelinpan0524-cell/kelin-stack.git && cd kelin-stack
 
-# 完整原生插件（40 skills + 3 agents + SessionStart/PreToolUse 钩子 + 常驻规则）
+# 完整原生插件（40 skills + 3 agents + SessionStart/PreToolUse 钩子）
 # 自动装到 ~/.workbuddy/plugins/marketplaces/kelin-stack-market/ 并登记启用
 ./install.sh --host workbuddy --scope user --dry-run
 ./install.sh --host workbuddy --scope user
