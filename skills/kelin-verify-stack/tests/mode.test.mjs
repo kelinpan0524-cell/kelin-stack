@@ -951,6 +951,59 @@ test('mode route enforces read-only guardrail and routes lightweight playbooks (
   const cleanBranches = route('看看哪些分支能删，清理一下工作树');
   assert.equal(cleanBranches.mode, 'babysit');
 
+  // Deep research routing attaches kelin-deepsearch only on broad/comparison research, keeps narrow codebase investigation lean, and respects write intent
+  for (const deepTask of [
+    '帮我深度调研，技术选型对比 SQLite 和 Postgres',
+    '帮我做深度调研，对比 SQLite 和 PostgreSQL',
+    '深度调研一下三个开源表单工具怎么收费',
+    'deep research comparing three React state libraries',
+    '只读做个开源建站工具的深度调研',
+    '调研一下技术选型：SQLite 和 PostgreSQL 该选哪个',
+  ]) {
+    const deepRes = route(deepTask);
+    assert.equal(deepRes.mode, 'investigate', `deep research misrouted: ${deepTask}`);
+    assert.equal(deepRes.readOnly, true);
+    assert.equal(deepRes.setupArgs, undefined);
+    assert.ok(deepRes.companionSkills.includes('kelin-deepsearch'), `missing kelin-deepsearch: ${deepTask}`);
+    assert.ok(deepRes.companionSkills.includes('kelin-unslop'));
+  }
+
+  for (const leanRoTask of [
+    '讲讲这个登录模块怎么工作的',
+    '帮我调研给现场表单加个扫码入口的可行性',
+  ]) {
+    const leanRes = route(leanRoTask);
+    assert.equal(leanRes.mode, 'investigate', `lean read-only misrouted: ${leanRoTask}`);
+    assert.equal(leanRes.readOnly, true);
+    assert.ok(!leanRes.companionSkills.includes('kelin-deepsearch'), `unexpected kelin-deepsearch: ${leanRoTask}`);
+  }
+
+  for (const uiWriteTask of [
+    '给技术选型页面加个筛选框',
+    '把技术选型对比页面的按钮改成蓝色',
+  ]) {
+    const uiRes = route(uiWriteTask);
+    assert.equal(uiRes.mode, 'feature', `UI write misrouted: ${uiWriteTask}`);
+    assert.equal(uiRes.readOnly, false);
+    assert.ok(!uiRes.companionSkills.includes('kelin-deepsearch'));
+    assert.ok(uiRes.companionSkills.includes('kelin-ui'));
+  }
+
+  for (const writeTask of [
+    '做个技术选型页面',
+    '做个竞品调研页面',
+    '做个深度调研的页面',
+    '做个报价计算器并调研同类产品',
+    '做个报价页面并做竞品的深度调研',
+    '技术选型调研后帮我实现缓存模块',
+    '做个开源数据库的深度调研后帮我实现缓存模块',
+  ]) {
+    const writeRes = route(writeTask);
+    assert.equal(writeRes.mode, 'feature', `write task misrouted: ${writeTask}`);
+    assert.equal(writeRes.readOnly, false);
+    assert.ok(!writeRes.companionSkills.includes('kelin-deepsearch'));
+  }
+
   // Resume & pause playbooks without active state
   const pickup = route('我们做到哪了，接着上次继续');
   assert.equal(pickup.mode, 'resume');
@@ -1024,6 +1077,8 @@ test('playbook docs, grill opener calibration, and ship PR reviewability guidanc
   const pbDoc = await readFile(path.resolve(import.meta.dirname, '..', '..', 'kelin-mode', 'references', 'playbooks.md'), 'utf8');
   const grillDoc = await readFile(path.resolve(import.meta.dirname, '..', '..', 'kelin-grill', 'SKILL.md'), 'utf8');
   const shipDoc = await readFile(path.resolve(import.meta.dirname, '..', '..', 'kelin-ship', 'SKILL.md'), 'utf8');
+  const uiDoc = await readFile(path.resolve(import.meta.dirname, '..', '..', 'kelin-ui', 'SKILL.md'), 'utf8');
+  const deepDoc = await readFile(path.resolve(import.meta.dirname, '..', '..', 'kelin-deepsearch', 'SKILL.md'), 'utf8');
 
   assert.match(modeDoc, /references\/playbooks\.md/);
   for (const name of ['investigate', 'prototype', 'resume', 'babysit']) {
@@ -1033,4 +1088,10 @@ test('playbook docs, grill opener calibration, and ship PR reviewability guidanc
   assert.match(grillDoc, /大白话复述/);
   assert.match(shipDoc, /ORIGINAL_TREE/);
   assert.match(shipDoc, /阅读顺序/);
+  assert.match(uiDoc, /先看渲染结果，再谈审美/);
+  assert.match(uiDoc, /references\/design-craft\.md/);
+  assert.match(uiDoc, /分工与防冲突规则/);
+  assert.match(uiDoc, /shape/);
+  assert.match(uiDoc, /harden/);
+  assert.match(deepDoc, /先摸清全貌，再分轨取一手证据/);
 });

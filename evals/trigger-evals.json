@@ -273,6 +273,13 @@
       "cues": [
         "无头 ZCode 会话"
       ]
+    },
+    {
+      "query": "做个深度调研，技术选型对比几个开源方案",
+      "expect": "kelin-deepsearch",
+      "cues": [
+        "深度调研"
+      ]
     }
   ]
 }

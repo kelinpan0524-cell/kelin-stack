@@ -428,5 +428,24 @@
         }
       ]
     }
+  ],
+  "zcode:skill-invocation:kelin-deepsearch": [
+    {
+      "id": "readback-overview-first",
+      "prompt": "/skill {qualified} 读这个 skill。把开头写着「先摸清全貌，再分轨取一手证据」的那一整句原样写进 ./answer.md，然后回复 DONE。",
+      "assertions": [
+        {
+          "id": "skill-load",
+          "type": "skill_called",
+          "value": "{qualified}"
+        },
+        {
+          "id": "verbatim-body",
+          "type": "file_contains",
+          "path": "answer.md",
+          "value": "先摸清全貌，再分轨取一手证据"
+        }
+      ]
+    }
   ]
 }

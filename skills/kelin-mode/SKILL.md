@@ -9,7 +9,7 @@ description: 自动编排整套 kelin-stack：安装后 SessionStart 自动启�
 
 目标：**新手只要说一句“kelin mode setup”或“用 kelin mode 做 X”，agent 自动选路、导入配套 skill 并按门禁推进。**
 
-安装后 SessionStart 自动注入激活上下文；不需要记忆 40 个 skill 名字，完整阶段与判定明细见 [references/routing.md](references/routing.md)。
+安装后 SessionStart 自动注入激活上下文；不需要记忆 41 个 skill 名字，完整阶段与判定明细见 [references/routing.md](references/routing.md)。
 
 ## 零门槛自动入口（kelin mode / setup / route）
 
