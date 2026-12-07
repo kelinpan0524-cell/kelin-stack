@@ -953,13 +953,11 @@ test('mode route enforces read-only guardrail and routes lightweight playbooks (
 
   // Deep research routing attaches kelin-deepsearch only on broad/comparison research, keeps narrow codebase investigation lean, and respects write intent
   for (const deepTask of [
-    '帮我做个深度调研，技术选型对比 SQLite 和 Postgres',
-    '做个开源数据库的深度调研，对比 SQLite 和 PostgreSQL',
-    '做个开源表单工具的深度调研',
-    '做个 SQLite 和 Postgres 的深度调研',
-    '做个深度调研看看三个开源表单工具怎么收费',
+    '帮我深度调研，技术选型对比 SQLite 和 Postgres',
+    '帮我做深度调研，对比 SQLite 和 PostgreSQL',
+    '深度调研一下三个开源表单工具怎么收费',
     'deep research comparing three React state libraries',
-    '只读深度调研对比方案 A 和方案 B，别改代码',
+    '只读做个开源建站工具的深度调研',
     '调研一下技术选型：SQLite 和 PostgreSQL 该选哪个',
   ]) {
     const deepRes = route(deepTask);

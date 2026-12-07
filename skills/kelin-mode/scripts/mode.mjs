@@ -310,7 +310,6 @@ export function routeTask(task, projectRoot = process.cwd()) {
   const cleanedForWrite = text
     .replace(/(?:先)?(?:别|不要|不|勿)(?:改|修改|动|写|修|修复|提交|建分支)(?:任何)?(?:代码|文件)?/g, '')
     .replace(/(?:怎么|如何|为啥|为什么)(?:实现|修复|修改|改造|重构|迁移)(?:的)?/g, '')
-    .replace(/(?:做个?|跑个?|来个?)\s*(?:(?:(?![，,。.；;、]|并|然后|再|顺便|同时|做|改|写|修|建|加|删|搭|实现|开发)[A-Za-z0-9\u4e00-\u9fa5_ -]){1,20}的)?(?:深度|多角度|全网|全面|竞品|行业)?(?:调研|横评|\bdeep[- ]?search\b|\bdeep[- ]?research\b)(?!的?(?:页面|页|组件|弹窗|表单|列表|按钮|模块|功能|接口|脚本|工具|系统|看板|插件|应用|服务))/gi, '')
     .replace(/\b(?:do\s+not|don'?t|without|no)\s+(?:edit|editing|modify|modifying|change|changing|write|writing|fix|fixing)(?:\s+(?:any\s+)?(?:code|files?))?/gi, '');
   const hasWriteIntent = /(?:修复|修好|修掉|修改|改一下|改好|帮我改|新增|实现|改造|重构|迁移|加上|写一个|做个|补上|删除|升级|\b(?:implement|build|add|fix|edit|write|refactor|migrate|update|create|change|modify|patch|delete)\b)/i.test(cleanedForWrite);
   const isExplicitSetup = /(kelin[- ]?mode\s+setup|接入\s*kelin|配置\s*kelin|一键接入|环境检查|新手引导)/i.test(text);
