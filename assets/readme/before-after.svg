@@ -61,7 +61,7 @@
 
       <rect y="174" width="444" height="48" rx="10" fill="#1E293B"/>
       <text x="16" y="205" fill="#4ADE80" font-weight="700">✓</text>
-      <text x="44" y="205" fill="#F8FAFC">budget.mjs：硬顶 2 代理，严禁并行测试</text>
+      <text x="44" y="205" fill="#F8FAFC">budget.mjs：工程硬顶 2 代理，搜索最多 8</text>
     </g>
   </g>
 </svg>

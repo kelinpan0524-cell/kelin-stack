@@ -1,6 +1,6 @@
 ---
 name: kelin-mode
-description: 自动编排整套 kelin-stack：安装后 SessionStart 自动启用；说“kelin mode setup”一键配置环境，说“kelin mode”自动路由并串联 goal、plan（含设计草图）、map、tdd、verify、review、refine、ship，每步有产物和门禁。多代理最多 2 个，适配 24GB 内存。
+description: 自动编排整套 kelin-stack：安装后 SessionStart 自动启用；说“kelin mode setup”一键配置环境，说“kelin mode”自动路由并串联 goal、plan（含设计草图）、map、tdd、verify、review、refine、ship，每步有产物和门禁。工程子代理最多 2 个（纯只读搜索最多 8 个），适配 24GB 内存。
 ---
 
 # kelin-mode
