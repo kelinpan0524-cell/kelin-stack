@@ -1,0 +1,24 @@
+{
+  "name": "kelin-stack-market",
+  "description": "Kelin Stack：把活干扎实的工作流插件",
+  "owner": {
+    "name": "Arono"
+  },
+  "metadata": {
+    "version": "0.27.0",
+    "description": "Kelin Stack：把活干扎实的工作流插件"
+  },
+  "plugins": [
+    {
+      "name": "kelin-stack",
+      "description": "规划、验证、自审、交付、接手、复盘，外加一套可执行的插件验证器。",
+      "source": ".",
+      "version": "0.27.0",
+      "author": {
+        "name": "Arono"
+      },
+      "category": "developer-tools",
+      "license": "MIT"
+    }
+  ]
+}

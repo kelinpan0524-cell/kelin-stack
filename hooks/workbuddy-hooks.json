@@ -1,0 +1,29 @@
+{
+  "description": "Kelin Stack: activate the workflow at session start and block catastrophic commands before they run.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CODEBUDDY_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CODEBUDDY_PLUGIN_ROOT}/hooks/session-start.mjs\" --host workbuddy",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|create_file|replace_string_in_file|multi_replace_string_in_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CODEBUDDY_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CODEBUDDY_PLUGIN_ROOT}/hooks/pre-tool-use.mjs\" --host workbuddy",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

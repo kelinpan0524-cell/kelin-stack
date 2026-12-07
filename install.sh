@@ -7,7 +7,7 @@ REPO="$(cd "$(dirname "$0")" && pwd)"
 SRC="$REPO/skills"
 MANIFEST_NAME=".kelin-install.json"
 PLUGIN_NAME="kelin-stack"
-USAGE="用法: ./install.sh --host codex|antigravity|zcode [--scope project|user] [--path DIR] [--subset 'kelin-mode,kelin-plan,...'] [--symlink] [--uninstall] [--clean-legacy] [--dry-run]"
+USAGE="用法: ./install.sh --host codex|antigravity|workbuddy|zcode [--scope project|user] [--path DIR] [--subset 'kelin-mode,kelin-plan,...'] [--symlink] [--uninstall] [--clean-legacy] [--dry-run]"
 
 HOST="" SCOPE="project" TARGET="" SUBSET="" LINK=0 UNINSTALL=0 CLEAN_LEGACY=0 DRY=0
 while [[ $# -gt 0 ]]; do
@@ -103,6 +103,58 @@ if [[ $CLEAN_LEGACY -eq 1 ]]; then
   else
     exit "$rc"
   fi
+fi
+
+guard_workbuddy_skills_dir() {
+  local dir="$1"
+  local parent
+  parent="$(dirname "$dir")"
+  if [[ -L "$parent" || -L "$dir" ]]; then
+    echo "拒绝操作 WorkBuddy 符号链接技能目录: ${dir}（保护外部共享目录不被误写或误删）" >&2
+    return 1
+  fi
+  if [[ -L "$dir/$MANIFEST_NAME" ]]; then
+    echo "拒绝操作符号链接安装清单: ${dir}/${MANIFEST_NAME}" >&2
+    return 1
+  fi
+  return 0
+}
+
+# WorkBuddy 用户级默认安装完整原生插件市场目录（40 skills + 3 agents + 2 hooks，不修改 WorkBuddy 配置文件）；指定 --subset 时装进 ~/.workbuddy/skills
+if [[ "$HOST" == "workbuddy" && "$SCOPE" == "user" && -z "$SUBSET" ]]; then
+  WB_SCRIPT="$REPO/skills/kelin-mode/scripts/install-workbuddy.mjs"
+  [[ -f "$WB_SCRIPT" ]] || { echo "找不到 ${WB_SCRIPT}"; exit 2; }
+  if [[ $UNINSTALL -eq 1 ]]; then
+    guard_workbuddy_skills_dir "$HOME/.workbuddy/skills" || exit 1
+    REMOVED_ANY=0
+    WB_ARGS=(--repo "$REPO" --uninstall)
+    [[ $DRY -eq 1 ]] && WB_ARGS+=(--dry-run)
+    rc=0
+    node "$WB_SCRIPT" "${WB_ARGS[@]}" || rc=$?
+    if [[ $rc -eq 0 ]]; then
+      REMOVED_ANY=1
+    elif [[ $rc -ne 3 ]]; then
+      exit "$rc"
+    fi
+    rc=0
+    uninstall_skills_dir "$HOME/.workbuddy/skills" || rc=$?
+    if [[ $rc -eq 0 ]]; then
+      REMOVED_ANY=1
+    elif [[ $rc -ne 3 ]]; then
+      exit "$rc"
+    fi
+    if [[ $REMOVED_ANY -eq 0 ]]; then
+      echo "未找到可卸载的 WorkBuddy 插件或安装清单，不动。"
+    fi
+    exit 0
+  fi
+  if [[ $LINK -eq 1 ]]; then
+    echo "WorkBuddy 完整插件模式不支持 --symlink（避免把 .git 和 ZCode 的 hooks/hooks.json 暴露进插件目录）；请去掉 --symlink，或用 --subset / --scope project。"
+    exit 2
+  fi
+  WB_ARGS=(--repo "$REPO")
+  [[ $DRY -eq 1 ]] && WB_ARGS+=(--dry-run)
+  exec node "$WB_SCRIPT" "${WB_ARGS[@]}"
 fi
 
 # Antigravity 用户级默认安装完整原生插件；指定 --subset 时装进全局 skills 目录
@@ -334,6 +386,8 @@ case "$HOST:$SCOPE" in
   codex:user) DEST="$HOME/.agents/skills" ;;
   antigravity:project) [[ -n "$TARGET" ]] || TARGET="$PWD"; DEST="$TARGET/.agents/skills" ;;
   antigravity:user) DEST="$HOME/.gemini/config/skills" ;;
+  workbuddy:project) [[ -n "$TARGET" ]] || TARGET="$PWD"; DEST="$TARGET/.workbuddy/skills"; guard_workbuddy_skills_dir "$DEST" || exit 1 ;;
+  workbuddy:user) DEST="$HOME/.workbuddy/skills"; guard_workbuddy_skills_dir "$DEST" || exit 1 ;;
   *) echo "不支持的组合: host=${HOST} scope=${SCOPE}"; exit 2 ;;
 esac
 
@@ -401,6 +455,10 @@ if [[ "$HOST" == "codex" ]]; then
 fi
 [[ $DRY -eq 1 ]] && { echo "(dry-run，未写入)"; exit 0; }
 
+if [[ -L "$DEST/$MANIFEST_NAME" ]]; then
+  echo "拒绝写入符号链接安装清单: ${DEST}/${MANIFEST_NAME}" >&2
+  exit 1
+fi
 mkdir -p "$DEST"
 OWNED=""
 if [[ -f "$DEST/$MANIFEST_NAME" ]]; then
@@ -419,16 +477,30 @@ for name in "${SELECTED[@]}"; do
 done
 
 python3 - "$DEST/$MANIFEST_NAME" ${INSTALLED[@]+"${INSTALLED[@]}"} <<'PY'
-import json, sys, pathlib, datetime
+import datetime, json, os, pathlib, sys, tempfile
 mf = pathlib.Path(sys.argv[1])
+if mf.is_symlink():
+    sys.exit(f"refuse symlink manifest: {mf}")
 m = {"installed_at": datetime.date.today().isoformat(), "entries": sys.argv[2:]}
 if mf.exists():
     old = json.load(open(mf))
     merged = list(dict.fromkeys(old.get("entries", []) + m["entries"]))
     m["entries"] = merged
-mf.write_text(json.dumps(m, ensure_ascii=False, indent=2) + "\n")
+fd, tmp_name = tempfile.mkstemp(prefix=".kelin-manifest-", dir=str(mf.parent))
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(json.dumps(m, ensure_ascii=False, indent=2) + "\n")
+    os.replace(tmp_name, mf)
+except Exception:
+    try:
+        os.unlink(tmp_name)
+    except OSError:
+        pass
+    raise
 print("manifest:", mf, "entries:", len(m["entries"]))
 PY
 echo "装好了。可选下一步：把 kelin 路由块写进 AGENTS："
-echo "  node \"$SRC/kelin-agents/scripts/ensure-workflow.mjs\" --global $HOST   # 用户级"
+if [[ "$HOST" == "codex" || "$HOST" == "antigravity" ]]; then
+  echo "  node \"$SRC/kelin-agents/scripts/ensure-workflow.mjs\" --global $HOST   # 用户级"
+fi
 echo "  node \"$SRC/kelin-agents/scripts/ensure-workflow.mjs\" \"$TARGET/AGENTS.md\"  # 项目级（如指定了 --path）"

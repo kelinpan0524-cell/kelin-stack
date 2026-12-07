@@ -48,7 +48,7 @@ function usage() {
     '  verify.mjs features [--plugin DIR]',
     '  verify.mjs classify [--plugin DIR] (--changed a,b | --changed-file FILE | --all) [--output DIR]',
     '  verify.mjs run --output DIR [--plugin DIR] (--all | --feature F... | --changed a,b) [--wide REASON] [--auto] [--live] [--no-live] [--timeout MS]',
-    '  verify.mjs smoke --host antigravity|codex [--plugin DIR] [--output DIR]',
+    '  verify.mjs smoke --host antigravity|codex|workbuddy [--plugin DIR] [--output DIR]',
     '  verify.mjs self-test --output DIR [--plugin DIR] [--no-live]',
     USAGE_PUBLISH_LINE,
   ].join('\n');
@@ -106,6 +106,7 @@ async function discoverPlugin(zcodeRef) {
   const self = path.resolve(import.meta.dirname, '..', '..', '..');
   if (
     existsSync(path.join(self, '.antigravity-plugin/plugin.json')) ||
+    existsSync(path.join(self, '.codebuddy-plugin/plugin.json')) ||
     existsSync(path.join(self, '.zcode-plugin/plugin.json')) ||
     existsSync(path.join(self, '.claude-plugin/plugin.json')) ||
     existsSync(path.join(self, '.cursor-plugin/plugin.json'))
@@ -145,7 +146,7 @@ async function discoverPlugin(zcodeRef) {
 }
 
 async function readPluginMeta(pluginRoot) {
-  for (const rel of ['.antigravity-plugin/plugin.json', '.claude-plugin/plugin.json', '.cursor-plugin/plugin.json', '.zcode-plugin/plugin.json']) {
+  for (const rel of ['.antigravity-plugin/plugin.json', '.codebuddy-plugin/plugin.json', '.claude-plugin/plugin.json', '.cursor-plugin/plugin.json', '.zcode-plugin/plugin.json']) {
     const file = path.join(pluginRoot, rel);
     if (!existsSync(file)) continue;
     try {
@@ -545,8 +546,8 @@ async function selfTest(options) {
 
 export async function runSmoke(options) {
   const host = options.host;
-  if (host !== 'antigravity' && host !== 'codex') {
-    throw new Error('smoke requires --host antigravity|codex');
+  if (host !== 'antigravity' && host !== 'codex' && host !== 'workbuddy') {
+    throw new Error('smoke requires --host antigravity|codex|workbuddy');
   }
   const pluginRoot = path.resolve(options.plugin || path.resolve(import.meta.dirname, '..', '..', '..'));
   const checks = [];
@@ -559,7 +560,7 @@ export async function runSmoke(options) {
     await mkdir(wsDir, { recursive: true });
     const baseEnv = { PATH: process.env.PATH || '', HOME: fakeHome };
 
-    const manifestPaths = ['.antigravity-plugin/plugin.json', '.zcode-plugin/plugin.json', '.claude-plugin/plugin.json'];
+    const manifestPaths = ['.antigravity-plugin/plugin.json', '.codebuddy-plugin/plugin.json', '.zcode-plugin/plugin.json', '.claude-plugin/plugin.json'];
     const manifests = {};
     for (const rel of manifestPaths) {
       const file = path.join(pluginRoot, rel);
@@ -646,6 +647,77 @@ export async function runSmoke(options) {
       } else {
         record('agy-cli-validate', true, 'skipped (agy not installed)', { skipped: true });
       }
+    } else if (host === 'workbuddy') {
+      const wb = manifests['.codebuddy-plugin/plugin.json'];
+      const marketFile = path.join(pluginRoot, '.codebuddy-plugin', 'marketplace.json');
+      const marketOk = existsSync(marketFile) && JSON.parse(await readFile(marketFile, 'utf8'))?.plugins?.some((p) => p?.name === 'kelin-stack');
+      const wbHooksFile = path.join(pluginRoot, 'hooks', 'workbuddy-hooks.json');
+      const wbHooks = existsSync(wbHooksFile) ? JSON.parse(await readFile(wbHooksFile, 'utf8')) : null;
+      const hooksOk =
+        Boolean(wbHooks?.hooks?.SessionStart?.[0]?.hooks?.[0]?.command?.includes('${CODEBUDDY_PLUGIN_ROOT}')) &&
+        Boolean(wbHooks?.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command?.includes('${CODEBUDDY_PLUGIN_ROOT}'));
+      record('wb-manifest-hooks', wb?.name === 'kelin-stack' && marketOk && hooksOk, hooksOk ? 'manifest+marketplace+hooks valid' : 'invalid workbuddy config');
+
+      const dry = spawnSync('bash', [path.join(pluginRoot, 'install.sh'), '--host', 'workbuddy', '--scope', 'user', '--dry-run'], { encoding: 'utf8', env: baseEnv });
+      const inst = spawnSync('bash', [path.join(pluginRoot, 'install.sh'), '--host', 'workbuddy', '--scope', 'user'], { encoding: 'utf8', env: baseEnv });
+      const installedPlugin = path.join(fakeHome, '.workbuddy', 'plugins', 'marketplaces', 'kelin-stack-market', 'plugins', 'kelin-stack');
+      const installedHooksPath = path.join(installedPlugin, 'hooks', 'hooks.json');
+      const installedHooks = inst.status === 0 && existsSync(installedHooksPath) ? JSON.parse(await readFile(installedHooksPath, 'utf8')) : null;
+      const ssCmd = installedHooks?.hooks?.SessionStart?.[0]?.hooks?.[0]?.command || '';
+      const ptuMatcher = installedHooks?.hooks?.PreToolUse?.[0]?.matcher || '';
+      const ptuCmd = installedHooks?.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command || '';
+
+      const wbEnv = { ...baseEnv, CODEBUDDY_PLUGIN_ROOT: installedPlugin, CODEBUDDY_PROJECT_DIR: wsDir };
+      const ss = ssCmd
+        ? spawnSync('/bin/sh', ['-c', ssCmd], {
+            encoding: 'utf8',
+            input: JSON.stringify({ hook_event_name: 'SessionStart', cwd: wsDir }),
+            env: wbEnv,
+          })
+        : { status: 1, stdout: '', stderr: 'missing installed SessionStart command' };
+      let ssOk = ss.status === 0;
+      try {
+        const ctx = JSON.parse(ss.stdout)?.hookSpecificOutput?.additionalContext || '';
+        ssOk = ssOk && ctx.includes('mode=light phase=intake') && ctx.includes('kelin-stack');
+      } catch {
+        ssOk = false;
+      }
+      record('wb-session-start', ssOk, ssOk ? 'installed hook additionalContext ok' : (ss.stderr || ss.stdout).trim().slice(0, 160));
+
+      const ptuEnv = { ...wbEnv, KELIN_SAFETY: 'strict' };
+      const ssMatcher = installedHooks?.hooks?.SessionStart?.[0]?.matcher || '';
+      const ssMatcherOk = Boolean(ssMatcher) && new RegExp(ssMatcher).test('startup');
+      const ptuMatcherOk =
+        Boolean(ptuMatcher) && new RegExp(ptuMatcher).test('Bash') && new RegExp(ptuMatcher).test('NotebookEdit');
+      const ptuDeny = ptuCmd
+        ? spawnSync('/bin/sh', ['-c', ptuCmd], {
+            encoding: 'utf8',
+            input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf /' }, cwd: wsDir }),
+            env: ptuEnv,
+          })
+        : { status: 1, stdout: '', stderr: 'missing installed PreToolUse command' };
+      const ptuAllow = ptuCmd
+        ? spawnSync('/bin/sh', ['-c', ptuCmd], {
+            encoding: 'utf8',
+            input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: wsDir }),
+            env: ptuEnv,
+          })
+        : { status: 1, stdout: '', stderr: 'missing installed PreToolUse command' };
+      let ptuOk = ssMatcherOk && ptuMatcherOk && ptuDeny.status === 0 && ptuAllow.status === 0 && ptuAllow.stdout === '';
+      try {
+        ptuOk = ptuOk && JSON.parse(ptuDeny.stdout)?.hookSpecificOutput?.permissionDecision === 'deny';
+      } catch {
+        ptuOk = false;
+      }
+      record('wb-pre-tool-use', ptuOk, ptuOk ? 'installed hook matchers+deny+allow verified' : 'pre-tool-use mismatch');
+
+      const uninst = spawnSync('bash', [path.join(pluginRoot, 'install.sh'), '--host', 'workbuddy', '--scope', 'user', '--uninstall'], { encoding: 'utf8', env: baseEnv });
+      const instOk =
+        dry.status === 0 &&
+        inst.status === 0 &&
+        uninst.status === 0 &&
+        !existsSync(installedPlugin);
+      record('wb-installer-roundtrip', instOk, instOk ? 'dry-run+install+uninstall ok' : (inst.stderr || uninst.stderr || dry.stderr).trim().slice(0, 160));
     } else {
       const registry = await loadRegistry();
       const coreSkills = ['kelin-mode', 'kelin-plan', 'kelin-review', 'kelin-verify'];

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // kelin-prefs：读写宿主无关的个人偏好 ~/.kelin/preferences.md。
-// 格式：## <skill 名> 分节；### <宿主名>（zcode|codex|antigravity）只对该宿主生效。
+// 格式：## <skill 名> 分节；### <宿主名>（zcode|codex|antigravity|workbuddy）只对该宿主生效。
 // 优先级：当轮用户指令 > 项目仓库规则 > host 覆盖 > 共享偏好；偏好永不覆盖安全约束。
 // 损坏或缺失按空处理并警告，不崩溃。幂等：set 整段替换该节。
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ const args = process.argv.slice(2);
 const dirIndex = args.indexOf('--dir');
 const base = dirIndex >= 0 ? args[dirIndex + 1] : path.join(homedir(), '.kelin');
 const file = path.join(base, 'preferences.md');
-const HOSTS = new Set(['zcode', 'codex', 'antigravity']);
+const HOSTS = new Set(['zcode', 'codex', 'antigravity', 'workbuddy']);
 
 const usage = 'usage: prefs.mjs get <skill> [--host h] | set <skill> [--host h|--all-hosts] --text "..." | unset <skill> [--host h] | show [--json]';
 const die = (msg, code = 2) => { console.error(JSON.stringify({ ok: false, error: msg })); process.exit(code); };
@@ -72,7 +72,7 @@ function save(parsed) {
 const cmd = args[0];
 const skillIdx = args.indexOf('--host');
 const host = skillIdx >= 0 ? args[skillIdx + 1] : null;
-if (host && !HOSTS.has(host)) die(`unknown host: ${host} (zcode|codex|antigravity)`);
+if (host && !HOSTS.has(host)) die(`unknown host: ${host} (zcode|codex|antigravity|workbuddy)`);
 const allHosts = args.includes('--all-hosts');
 const textIdx = args.indexOf('--text');
 const text = textIdx >= 0 ? args[textIdx + 1] : null;

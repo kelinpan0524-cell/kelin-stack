@@ -3,6 +3,7 @@
   "agents": "agents",
   "manifests": [
     ".antigravity-plugin/plugin.json",
+    ".codebuddy-plugin/plugin.json",
     ".claude-plugin/plugin.json",
     ".cursor-plugin/plugin.json",
     ".zcode-plugin/plugin.json"
@@ -10,7 +11,7 @@
   "assets": ["assets/**"],
   "hooks": ["hooks/**", "hooks.json"],
   "setup": ["skills/setup-pstack/**"],
-  "tools": ["skills/*/scripts/**", "rules/**", "install.sh", "guards.json", "ratchet.json", "kelin-policy.json", "REVIEW.md"],
+  "tools": [".codebuddy-plugin/marketplace.json", "skills/*/scripts/**", "rules/**", "install.sh", "guards.json", "ratchet.json", "kelin-policy.json", "REVIEW.md"],
   "nonRuntime": [
     "docs/**",
     "automations/**",

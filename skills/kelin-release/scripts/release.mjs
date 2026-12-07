@@ -31,7 +31,7 @@ const git = (gitArgs, allowFail = false) => {
   }
 };
 
-const manifests = ['.antigravity-plugin/plugin.json', '.zcode-plugin/plugin.json', '.claude-plugin/plugin.json', 'package.json']
+const manifests = ['.antigravity-plugin/plugin.json', '.codebuddy-plugin/plugin.json', '.zcode-plugin/plugin.json', '.claude-plugin/plugin.json', 'package.json']
   .map((rel) => path.join(root, rel))
   .filter((file) => existsSync(file));
 
@@ -50,6 +50,17 @@ if (!withVersion.length) {
 const primaryMeta = JSON.parse(readFileSync(withVersion[0], 'utf8'));
 const current = primaryMeta.version;
 const targetName = primaryMeta.name || path.basename(root);
+const marketplaceManifests = ['.codebuddy-plugin/marketplace.json']
+  .map((rel) => path.join(root, rel))
+  .filter((file) => {
+    if (!existsSync(file)) return false;
+    try {
+      const data = JSON.parse(readFileSync(file, 'utf8'));
+      return Boolean(data?.metadata?.version) || (Array.isArray(data?.plugins) && data.plugins.some((p) => p?.name === targetName && p?.version));
+    } catch {
+      return false;
+    }
+  });
 const parts = current.split('.').map(Number);
 if (parts.length !== 3 || parts.some((part) => !Number.isInteger(part))) {
   console.error(`Unsupported version: ${current}`);
@@ -357,7 +368,7 @@ const plan = {
   lastTag: lastTag || null,
   commits: commits.length,
   commitsPreview: commits.slice(0, 20),
-  manifests: withVersion.map((file) => path.relative(root, file)),
+  manifests: [...withVersion, ...marketplaceManifests].map((file) => path.relative(root, file)),
   changelog: existsSync(path.join(root, 'CHANGELOG.md')) ? 'update' : 'create',
   clean: status === '',
   gates: {
@@ -414,6 +425,18 @@ for (const file of withVersion) {
   data.version = next;
   writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
 }
+for (const file of marketplaceManifests) {
+  const data = JSON.parse(readFileSync(file, 'utf8'));
+  if (data.metadata && typeof data.metadata === 'object' && 'version' in data.metadata) {
+    data.metadata.version = next;
+  }
+  if (Array.isArray(data.plugins)) {
+    for (const plugin of data.plugins) {
+      if (plugin && plugin.name === targetName && 'version' in plugin) plugin.version = next;
+    }
+  }
+  writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
+}
 steps.push('bump manifests');
 
 const changelog = path.join(root, 'CHANGELOG.md');
@@ -429,7 +452,7 @@ if (existsSync(changelog)) {
 }
 steps.push('write changelog');
 
-const releaseFiles = [...withVersion.map((file) => path.relative(root, file)), 'CHANGELOG.md'];
+const releaseFiles = [...withVersion.map((file) => path.relative(root, file)), ...marketplaceManifests.map((file) => path.relative(root, file)), 'CHANGELOG.md'];
 const releaseRepo = parseOriginRepo(git(['remote', 'get-url', 'origin'], true));
 const assertState = (expectedHead, msg) => {
   if (git(['rev-parse', 'HEAD'], true) !== expectedHead || git(['rev-parse', '--abbrev-ref', 'HEAD'], true) !== branch) {
