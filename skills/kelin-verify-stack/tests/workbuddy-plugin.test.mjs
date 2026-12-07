@@ -229,13 +229,37 @@ test('install.sh WorkBuddy native plugin installs cleanly without touching host 
     assert.match(reviewerMd, /^model: inherit$/m);
     assert.match(reviewerMd, /^color: cyan$/m);
 
-    // Concurrent installs serialized via flock must both succeed cleanly and leave valid installation
+    // Concurrent installs and install+uninstall serialized via flock must leave a consistent state
     const [c1, c2] = await Promise.all([
       spawnAsync('bash', [installer, '--host', 'workbuddy', '--scope', 'user'], { env }),
       spawnAsync('bash', [installer, '--host', 'workbuddy', '--scope', 'user'], { env }),
     ]);
     assert.equal(c1.status, 0, c1.stderr);
     assert.equal(c2.status, 0, c2.stderr);
+    assert.equal(existsSync(path.join(pluginDir, '.codebuddy-plugin', 'plugin.json')), true);
+
+    const [cu1, cu2] = await Promise.all([
+      spawnAsync('bash', [installer, '--host', 'workbuddy', '--scope', 'user'], { env }),
+      spawnAsync('bash', [installer, '--host', 'workbuddy', '--scope', 'user', '--uninstall'], { env }),
+    ]);
+    assert.equal(cu1.status, 0, cu1.stderr);
+    assert.equal(cu2.status, 0, cu2.stderr);
+    if (existsSync(marketDir)) {
+      assert.equal(existsSync(path.join(pluginDir, '.codebuddy-plugin', 'plugin.json')), true);
+    } else {
+      const reinstAfterRace = spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user'], { encoding: 'utf8', env });
+      assert.equal(reinstAfterRace.status, 0, reinstAfterRace.stderr);
+    }
+
+    // Simulated uninstall cleanup failure after atomic rename leaves marketDir cleanly removed and next install succeeds + sweeps trash
+    const cleanupFail = spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user', '--uninstall'], {
+      encoding: 'utf8',
+      env: { ...env, KELIN_INSTALL_SIMULATE_UNINSTALL_CLEANUP_FAIL: '1' },
+    });
+    assert.notEqual(cleanupFail.status, 0);
+    assert.equal(existsSync(marketDir), false);
+    const recoverAfterCleanupFail = spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user'], { encoding: 'utf8', env });
+    assert.equal(recoverAfterCleanupFail.status, 0, recoverAfterCleanupFail.stderr);
     assert.equal(existsSync(path.join(pluginDir, '.codebuddy-plugin', 'plugin.json')), true);
 
     // Simulated swap failure leaves existing plugin intact

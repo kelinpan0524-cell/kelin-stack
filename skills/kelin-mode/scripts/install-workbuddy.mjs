@@ -150,13 +150,25 @@ def atomic_exchange(src_path, dst_path):
         err = ctypes.get_errno()
         raise OSError(err, os.strerror(err))
 
+def sweep_stale_trash():
+    if not root.is_dir():
+        return
+    for entry in root.iterdir():
+        if entry.name.startswith(".kelin-wb-uninstall-") and not entry.is_symlink() and entry.is_dir():
+            shutil.rmtree(entry, ignore_errors=True)
+
 lock_fd = open_lock(lock_path)
 try:
+    sweep_stale_trash()
     existed = verify_existing()
     if action == "uninstall":
         if not existed:
             sys.exit(3)
-        shutil.rmtree(dest)
+        trash = root / f".kelin-wb-uninstall-{os.getpid()}-{os.urandom(4).hex()}"
+        os.rename(dest, trash)
+        if os.environ.get("KELIN_INSTALL_SIMULATE_UNINSTALL_CLEANUP_FAIL") == "1":
+            raise OSError(errno.EIO, "simulated uninstall cleanup failure")
+        shutil.rmtree(trash)
     elif action == "install":
         stage = pathlib.Path(stage_s)
         if not existed:
@@ -206,13 +218,13 @@ assertNoSymlinkChain(marketDir, homeDir);
 assertNoSymlinkChain(lockFile, homeDir);
 
 if (uninstall) {
-  const hasMarket = verifyExistingMarketDir();
-  if (!hasMarket) {
-    process.stdout.write('未找到已安装的 WorkBuddy kelin-stack 本地插件目录，不动。\n');
-    process.exit(3);
-  }
-  process.stdout.write(`将卸载 WorkBuddy 本地插件市场目录: ${marketDir}\n`);
   if (dryRun) {
+    const hasMarket = verifyExistingMarketDir();
+    if (!hasMarket) {
+      process.stdout.write('未找到已安装的 WorkBuddy kelin-stack 本地插件目录，不动。\n');
+      process.exit(3);
+    }
+    process.stdout.write(`将卸载 WorkBuddy 本地插件市场目录: ${marketDir}\n`);
     process.stdout.write('(dry-run，未删除)\n');
     process.exit(0);
   }
@@ -222,7 +234,7 @@ if (uninstall) {
     process.exit(3);
   }
   if (res.status !== 0) die((res.stderr || res.stdout || 'WorkBuddy 卸载失败').trim());
-  process.stdout.write('WorkBuddy 本地插件目录已移除（未修改 WorkBuddy 配置文件，如需彻底关闭请在客户端插件列表停用）。\n');
+  process.stdout.write(`已卸载 WorkBuddy 本地插件市场目录: ${marketDir}（未修改 WorkBuddy 配置文件，如需彻底关闭请在客户端插件列表停用）。\n`);
   process.exit(0);
 }
 
@@ -248,8 +260,8 @@ process.stdout.write(
 );
 process.stdout.write('排除项: .git、.kelin、.github、evals、ZCode hooks/hooks.json、Antigravity 根 hooks.json\n');
 
-verifyExistingMarketDir();
 if (dryRun) {
+  verifyExistingMarketDir();
   process.stdout.write('(dry-run，未写入)\n');
   process.exit(0);
 }
