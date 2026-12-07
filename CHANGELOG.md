@@ -1,5 +1,12 @@
 # Changelog
 
+# 0.28.1（2026-12-07）
+
+放宽 `kelin-deepsearch` 纯只读轻量搜索子代理并发上限至最多 **8 个**，与重型工程子代理预算分轨管理：
+
+- **预算脚本分轨（`budget.mjs`）**：导出 `computeBudget()` 并新增 `maxSearchAgents` 字段——正常负载下纯只读搜索子代理上限为 **8**，内存/负载偏紧自动降档为 **4**，极度吃紧回落为 **0**；工程写码类 `maxAgents`（0–2）保持不变；同步更新 `mode.mjs` 预算体检提示与 `catalog.mjs` 范围断言。
+- **深调与主控规则对齐**：更新 [skills/kelin-deepsearch/SKILL.md](skills/kelin-deepsearch/SKILL.md)、[skills/kelin-mode/SKILL.md](skills/kelin-mode/SKILL.md)、[skills/kelin-mode/references/routing.md](skills/kelin-mode/references/routing.md) 与 [README.md](README.md)——宽主题拆题上限扩展至 3–8 个不重叠子问题、只读搜索并发改按 `maxSearchAgents`（最多 8 个）执行，同时保留“单浏览器实例、不改文件/不跑构建测试、禁止嵌套子代理”底线；补齐 `mode.test.mjs` 三档边界与 CLI 输出测试。
+
 # 0.28.0（2026-12-07）
 
 吸收 `google-gemini/demolab`（Apache-2.0）前端工艺与多代理深调设计原则，完成 `kelin-ui` 建审一体升级、新增 `kelin-deepsearch`（总计 **41 skills + 3 agents + 19 live 配方**）：

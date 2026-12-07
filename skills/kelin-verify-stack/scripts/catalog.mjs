@@ -370,8 +370,8 @@ async function checkTools(ctx) {
       payload = null;
     }
     assertions.push(assertion('kelin-budget:runs', result.code === 0 && Boolean(payload), `exit ${result.code}`));
-    assertions.push(assertion('kelin-budget:range', payload && payload.maxAgents >= 0 && payload.maxAgents <= 2 && typeof payload.allowHeavy === 'boolean', payload ? `maxAgents=${payload.maxAgents}` : 'no json'));
-    rows.push({ tool: 'kelin-mode/scripts/budget.mjs', maxAgents: payload?.maxAgents ?? null });
+    assertions.push(assertion('kelin-budget:range', payload && payload.maxAgents >= 0 && payload.maxAgents <= 2 && Number.isInteger(payload.maxSearchAgents) && payload.maxSearchAgents >= 0 && payload.maxSearchAgents <= 8 && typeof payload.allowHeavy === 'boolean', payload ? `maxAgents=${payload.maxAgents}, maxSearchAgents=${payload.maxSearchAgents}` : 'no json'));
+    rows.push({ tool: 'kelin-mode/scripts/budget.mjs', maxAgents: payload?.maxAgents ?? null, maxSearchAgents: payload?.maxSearchAgents ?? null });
   }
   const kelinAgents = path.join(ctx.pluginRoot, 'skills/kelin-agents/scripts/agents-check.mjs');
   if (existsSync(kelinAgents)) {

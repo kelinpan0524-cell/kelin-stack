@@ -6,8 +6,10 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { computeBudget } from '../../kelin-mode/scripts/budget.mjs';
 
 const script = path.resolve(import.meta.dirname, '..', '..', 'kelin-mode', 'scripts', 'mode.mjs');
+const budgetScript = path.resolve(import.meta.dirname, '..', '..', 'kelin-mode', 'scripts', 'budget.mjs');
 const runAcceptance = path.resolve(import.meta.dirname, '..', '..', 'kelin-verify', 'scripts', 'run-acceptance.mjs');
 
 const validGoal = [
@@ -1094,4 +1096,53 @@ test('playbook docs, grill opener calibration, and ship PR reviewability guidanc
   assert.match(uiDoc, /shape/);
   assert.match(uiDoc, /harden/);
   assert.match(deepDoc, /先摸清全貌，再分轨取一手证据/);
+  assert.match(deepDoc, /maxSearchAgents/);
+  assert.match(deepDoc, /8 个/);
+  assert.match(deepDoc, /全机同一时刻只开 1 个浏览器实例/);
+  assert.match(modeDoc, /maxSearchAgents/);
+});
+
+test('budget.mjs supports up to 8 read-only search subagents while keeping engineering cap at 2', () => {
+  const normal = computeBudget({ freeGB: 6.8, swapUsedMB: 2048, load1: 4, cores: 12 });
+  assert.equal(normal.ok, true);
+  assert.equal(normal.maxAgents, 2);
+  assert.equal(normal.maxSearchAgents, 8);
+  assert.equal(normal.allowHeavy, true);
+
+  const exactNormal = computeBudget({ freeGB: 4, swapUsedMB: 4096, load1: 12, cores: 12 });
+  assert.equal(exactNormal.maxAgents, 2);
+  assert.equal(exactNormal.maxSearchAgents, 8);
+
+  const tightCases = [
+    computeBudget({ freeGB: 3.9, swapUsedMB: 2048, load1: 4, cores: 12 }),
+    computeBudget({ freeGB: 6, swapUsedMB: 4097, load1: 4, cores: 12 }),
+    computeBudget({ freeGB: 6, swapUsedMB: 2048, load1: 12.1, cores: 12 }),
+  ];
+  for (const res of tightCases) {
+    assert.equal(res.ok, true);
+    assert.equal(res.maxAgents, 1);
+    assert.equal(res.maxSearchAgents, 4);
+    assert.equal(res.allowHeavy, false);
+  }
+
+  const criticalCases = [
+    computeBudget({ freeGB: 1.9, swapUsedMB: 2048, load1: 4, cores: 12 }),
+    computeBudget({ freeGB: 6, swapUsedMB: 8193, load1: 4, cores: 12 }),
+  ];
+  for (const res of criticalCases) {
+    assert.equal(res.ok, false);
+    assert.equal(res.maxAgents, 0);
+    assert.equal(res.maxSearchAgents, 0);
+    assert.equal(res.allowHeavy, false);
+  }
+
+  for (const res of [normal, exactNormal, ...tightCases, ...criticalCases]) {
+    assert.match(res.advice, /^[\x20-\x7E]{1,160}$/);
+    assert.doesNotMatch(res.advice, /[`<>]/);
+  }
+
+  const raw = execFileSync(process.execPath, [budgetScript], { encoding: 'utf8' });
+  const parsed = JSON.parse(raw);
+  assert.ok([0, 1, 2].includes(parsed.maxAgents));
+  assert.equal(parsed.maxSearchAgents, parsed.maxAgents === 2 ? 8 : parsed.maxAgents === 1 ? 4 : 0);
 });
