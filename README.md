@@ -114,7 +114,7 @@ $ node skills/kelin-health/scripts/health.mjs --root .
 | **工作树指纹绑定** | `review-check.mjs` / `run-acceptance.mjs` | 把自审结论与验收输出绑定到工作树指纹；改了文件就标记 `STALE` / `UNVERIFIED`，旧回执作废 |
 | **只减不增质量棘轮** | `kelin-guard/scripts/ratchet-check.mjs` | 禁止新增钩子 `console.log`、硬编码单宿主提交前缀或仓库相对路径调用 |
 | **运行时安全钩子** | `kelin-safety`（`PreToolUse`） | 默认 `off` 不打扰；设 `KELIN_SAFETY=relaxed` 拦灾难级删库/强推，设 `strict` 拦截冻结范围外写入 |
-| **24GB 内存预算** | `kelin-mode/scripts/budget.mjs` | 并发硬顶 2 个子代理（1 写 1 读），禁止并行跑构建与测试，Node 脚本建议配 `--max-old-space-size=2048` |
+| **24GB 内存预算** | `kelin-mode/scripts/budget.mjs` | 工程子代理硬顶 2 个（1 写 1 读），纯只读轻量搜索（`kelin-deepsearch`）放宽至最多 8 个（单浏览器红线不变）；禁止并行跑构建与测试，Node 脚本建议配 `--max-old-space-size=2048` |
 | **跨 CLI 双模型委托** | `kelin-delegate` | 把审查/挑刺/会诊/实现委托给 `codex` / `agy` / `zcode` 无头会话，读类角色强制只读沙箱 |
 | **人话简报与质量面板** | `kelin-brief` / `kelin-health` | 先一句“现在等你什么”再列证据和风险；`health.mjs` 一键跑完 7 项离线体检 |
 

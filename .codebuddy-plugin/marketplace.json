@@ -5,7 +5,7 @@
     "name": "Arono"
   },
   "metadata": {
-    "version": "0.28.0",
+    "version": "0.28.1",
     "description": "Kelin Stack：把活干扎实的工作流插件"
   },
   "plugins": [
@@ -13,7 +13,7 @@
       "name": "kelin-stack",
       "description": "规划、验证、自审、交付、接手、复盘，外加一套可执行的插件验证器。",
       "source": ".",
-      "version": "0.28.0",
+      "version": "0.28.1",
       "author": {
         "name": "Arono"
       },

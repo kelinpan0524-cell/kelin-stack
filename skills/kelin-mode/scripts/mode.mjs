@@ -632,7 +632,7 @@ export function runSetup({ root = process.cwd(), host = '', apply = false, withV
     const parsedBudget = parseJsonSafe(budgetRes.stdout);
     budgetInfo = parsedBudget.ok ? parsedBudget.value : null;
   }
-  pushCheck('budget', budgetInfo ? 'ready' : 'unknown', budgetInfo ? `建议最多并发 ${budgetInfo.maxAgents} 个子代理` : '未能读取内存预算');
+  pushCheck('budget', budgetInfo ? 'ready' : 'unknown', budgetInfo ? `建议最多并发 ${budgetInfo.maxAgents} 个工程子代理（只读搜索最多 ${budgetInfo.maxSearchAgents ?? budgetInfo.maxAgents} 个）` : '未能读取内存预算');
 
   const safetyEnv = (process.env.KELIN_SAFETY || '').trim().toLowerCase();
   const safetyFile = path.join(homedir(), '.kelin', 'safety.mode');

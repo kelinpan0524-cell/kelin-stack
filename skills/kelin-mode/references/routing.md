@@ -40,6 +40,6 @@ SessionStart 会把这份路由注入会话。用户不需要点名 skill；按�
 ## 何时用 ZCode `/workflow` 与资源约束
 
 - 用：任务可拆为 >=3 个互不写同一文件的子任务、`budget.mjs` 给出 `maxAgents >= 2` 且无需人工分步确认；不用：1-2 文件或会改同一批文件。
-- 最多 2 个子代理（1 写 1 读）；`budget.mjs` 说 1 就只用 1；不允许嵌套子代理。
+- 工程/编码任务最多 2 个子代理（1 写 1 读），`budget.mjs` 说 1 就只用 1；纯只读轻量搜索（`kelin-deepsearch`）单独按 `maxSearchAgents` 放宽至最多 8 个（单浏览器红线不变）；均不允许嵌套子代理。
 - 不并行跑构建和测试；不在同一时刻开浏览器自动化和构建。
 - 子代理只接窄任务；通用 worker 用 `agents/kelin-worker.md`，它先读本 skill 和 `kelin-principles`。

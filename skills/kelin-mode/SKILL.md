@@ -1,6 +1,6 @@
 ---
 name: kelin-mode
-description: 自动编排整套 kelin-stack：安装后 SessionStart 自动启用；说“kelin mode setup”一键配置环境，说“kelin mode”自动路由并串联 goal、plan（含设计草图）、map、tdd、verify、review、refine、ship，每步有产物和门禁。多代理最多 2 个，适配 24GB 内存。
+description: 自动编排整套 kelin-stack：安装后 SessionStart 自动启用；说“kelin mode setup”一键配置环境，说“kelin mode”自动路由并串联 goal、plan（含设计草图）、map、tdd、verify、review、refine、ship，每步有产物和门禁。工程子代理最多 2 个（纯只读搜索最多 8 个），适配 24GB 内存。
 ---
 
 # kelin-mode
@@ -109,7 +109,7 @@ node "$SKILL_DIR"/scripts/mode.mjs advance --root .
 node "$SKILL_DIR"/scripts/budget.mjs
 ```
 
-- `maxAgents` 为硬上限（0 单干，1 单子代理，2 最多“1 写 1 读”，禁止嵌套子代理）；
+- 工程类子代理以 `maxAgents` 为硬上限（0 单干，1 单子代理，2 最多“1 写 1 读”）；纯只读轻量搜索（`kelin-deepsearch`，不含浏览器/构建/测试）单独按 `maxSearchAgents` 放宽至最多 **8 个**；均禁止嵌套子代理；
 - 不并行跑构建和测试，不并行开浏览器自动化与构建；读文件先定位再读区间（<=400 行）；Node 脚本配 `NODE_OPTIONS=--max-old-space-size=2048`。
 
 ## 质量、Token 与边界
@@ -118,4 +118,4 @@ node "$SKILL_DIR"/scripts/budget.mjs
 - **Token 预算**：全链路同一会话内推进；静态默认 0 tokens，live 验证按需抽样，小改动用 `light`。
 - **自治边界**：只读/改码/跑测/本地提交/开 PR 可自动做；**部署、删数据/分支、force push、发版、发消息、花钱、改权限、动生产配置**必须先问。
 - **停止条件**：审查二审后不收敛或满 4 轮仍阻塞、单插件/脚本超 500-600 行未收住、连续两轮无进展、触发“必须先问”项、需求二义性 -> 立即停并用大白话说明卡点。
-- **反模式**：跳过 map 直接改、verify 未过进 review、手改 `state.json`、开 4 个子代理、把能编译当写对、ship 顺手部署。
+- **反模式**：跳过 map 直接改、verify 未过进 review、手改 `state.json`、工程任务开超 2 个重型子代理、把能编译当写对、ship 顺手部署。
