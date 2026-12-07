@@ -1046,6 +1046,8 @@ test('playbook docs, grill opener calibration, and ship PR reviewability guidanc
   const pbDoc = await readFile(path.resolve(import.meta.dirname, '..', '..', 'kelin-mode', 'references', 'playbooks.md'), 'utf8');
   const grillDoc = await readFile(path.resolve(import.meta.dirname, '..', '..', 'kelin-grill', 'SKILL.md'), 'utf8');
   const shipDoc = await readFile(path.resolve(import.meta.dirname, '..', '..', 'kelin-ship', 'SKILL.md'), 'utf8');
+  const uiDoc = await readFile(path.resolve(import.meta.dirname, '..', '..', 'kelin-ui', 'SKILL.md'), 'utf8');
+  const deepDoc = await readFile(path.resolve(import.meta.dirname, '..', '..', 'kelin-deepsearch', 'SKILL.md'), 'utf8');
 
   assert.match(modeDoc, /references\/playbooks\.md/);
   for (const name of ['investigate', 'prototype', 'resume', 'babysit']) {
@@ -1055,4 +1057,10 @@ test('playbook docs, grill opener calibration, and ship PR reviewability guidanc
   assert.match(grillDoc, /大白话复述/);
   assert.match(shipDoc, /ORIGINAL_TREE/);
   assert.match(shipDoc, /阅读顺序/);
+  assert.match(uiDoc, /先看渲染结果，再谈审美/);
+  assert.match(uiDoc, /references\/design-craft\.md/);
+  assert.match(uiDoc, /分工与防冲突规则/);
+  assert.match(uiDoc, /shape/);
+  assert.match(uiDoc, /harden/);
+  assert.match(deepDoc, /先摸清全貌，再分轨取一手证据/);
 });

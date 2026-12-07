@@ -22,8 +22,9 @@ This project is an independent ZCode & Antigravity implementation inspired by:
   over-engineering review rubric, the audit report structure, and the
   "shortcut:" comment convention used by kelin-refine and kelin-audit.
 - impeccable (Apache License 2.0) is an optional external UI skill. kelin-ui
-  delegates to it when it is installed and ships its own checklist otherwise.
-  No impeccable code or text is copied into this repository.
+  delegates design, refinement, and review workflows to it when installed and
+  ships its own design-craft and audit checklist otherwise. No impeccable code
+  or text is copied into this repository.
 - demolab, https://github.com/google-gemini/demolab
   Copyright Google LLC, Apache License 2.0. Its gemini-frontend-design
   principles (opening format fit, strict 3-size body typography discipline,
