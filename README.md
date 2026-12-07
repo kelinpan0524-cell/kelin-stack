@@ -11,7 +11,7 @@
   <a href="#按宿主安装">快速安装</a> ·
   <a href="#日常只记两句话">两句话启动</a> ·
   <a href="#七道硬机制">硬机制</a> ·
-  <a href="#40-个命令全景">40 个命令</a> ·
+  <a href="#41-个命令全景">41 个命令</a> ·
   <a href="./docs/support-matrix.md">跨宿主矩阵</a> ·
   <a href="#开发与自检">开发与自检</a>
 </p>
@@ -62,10 +62,10 @@ $ node skills/kelin-health/scripts/health.mjs --root .
   "failed": [],
   "checks": [
     { "id": "unit-tests", "ok": true, "summary": "pass 131 / fail 0" },
-    { "id": "offline",    "ok": true, "summary": "manifests + 40 skills + 3 agents" },
-    { "id": "skill-eval", "ok": true, "summary": "40 skills, problems: []" },
+    { "id": "offline",    "ok": true, "summary": "manifests + 41 skills + 3 agents" },
+    { "id": "skill-eval", "ok": true, "summary": "41 skills, problems: []" },
     { "id": "neat",       "ok": true, "summary": "version 0.22.0, broken links: 0" },
-    { "id": "docs",       "ok": true, "summary": "skills: 40, digestBytes: 1073" },
+    { "id": "docs",       "ok": true, "summary": "skills: 41, digestBytes: 1094" },
     { "id": "agents",     "ok": true, "summary": "AGENTS.md 38 lines (max 200)" },
     { "id": "guards",     "ok": true, "summary": "3 guards verified" }
   ]
@@ -80,7 +80,7 @@ $ node skills/kelin-health/scripts/health.mjs --root .
 
 ## 日常只记两句话
 
-安装后，Antigravity、WorkBuddy 与 ZCode 在新会话会自动注入当前工作区状态与入口（Codex 通过 `ensure-workflow.mjs` 写入 `AGENTS.md` 路由块触发）。不用背 40 个命令名：
+安装后，Antigravity、WorkBuddy 与 ZCode 在新会话会自动注入当前工作区状态与入口（Codex 通过 `ensure-workflow.mjs` 写入 `AGENTS.md` 路由块触发）。不用背 41 个命令名：
 
 1. **新仓库接入**：说 **`kelin mode setup`**（在仓库根运行对应 `node skills/kelin-mode/scripts/mode.mjs setup --root .`；装为插件后由 Agent 自动定位 `$SKILL_DIR` 执行）。先只读预览缺什么（`AGENTS.md`、`.gitignore`、`kelin-policy.json`、本地验证手册、`pre-commit`、内存预算与安全钩子），确认后再加 `--apply` 写入。
 2. **直接交办任务**：说 **`用 kelin mode 帮我做 <需求>`**，自动运行 `route` 判定模式并挂载当前阶段配套 skill（模糊需求先触发 `kelin-grill` 问透，前端带上 `kelin-ui`），缺产物就不允许 `advance`。
@@ -183,7 +183,7 @@ node skills/kelin-agents/scripts/ensure-workflow.mjs --global codex --dry-run
 ```sh
 git clone https://github.com/kelinpan0524-cell/kelin-stack.git && cd kelin-stack
 
-# 完整原生插件（40 skills + 3 agents + SessionStart/PreToolUse 钩子）
+# 完整原生插件（41 skills + 3 agents + SessionStart/PreToolUse 钩子）
 # 自动装到 ~/.workbuddy/plugins/marketplaces/kelin-stack-market/（不修改 WorkBuddy 私有配置文件）
 ./install.sh --host workbuddy --scope user --dry-run
 ./install.sh --host workbuddy --scope user
@@ -201,15 +201,15 @@ git clone https://github.com/kelinpan0524-cell/kelin-stack.git && cd kelin-stack
 
 ---
 
-## 40 个命令全景
+## 41 个命令全景
 
 命令统一带 `kelin-` 前缀，避免与宿主内置命令重名。完整字段与脚本/live 索引见自动生成文档 [docs/skills.md](docs/skills.md)。
 
 | 阶段 | 命令列表 | 各自负责什么 |
 | --- | --- | --- |
-| **想清楚（10）** | `kelin-mode`、`kelin-goal`、`kelin-product`、`kelin-grill`、`kelin-plan`、`kelin-blast-radius`、`kelin-map`、`kelin-legacy`、`kelin-multirepo`、`kelin-ci` | 自动编排与路由；先写目标契约与 PRD 底线；用设计树逐层拷问需求（`grill`）；跨模块设计草图与门禁；改动影响面；路径到功能映射；老仓切片改造与多仓契约；一键接进 CI 与 pre-commit |
+| **想清楚（11）** | `kelin-mode`、`kelin-goal`、`kelin-product`、`kelin-grill`、`kelin-plan`、`kelin-deepsearch`、`kelin-blast-radius`、`kelin-map`、`kelin-legacy`、`kelin-multirepo`、`kelin-ci` | 自动编排与路由；先写目标契约与 PRD 底线；用设计树逐层拷问需求（`grill`）；跨模块设计草图与门禁；分轨多角度深度调研；改动影响面；路径到功能映射；老仓切片改造与多仓契约；一键接进 CI 与 pre-commit |
 | **做扎实（8）** | `kelin-tdd`、`kelin-correctness`、`kelin-verify`、`kelin-loop`、`kelin-refine`、`kelin-guard`、`kelin-safety`、`kelin-test-audit` | 先红后绿 TDD；行为与边界矩阵证明；跑命令出带指纹回执；有上限的自动迭代；按必要性删多余代码；bug 变防再犯检查与棘轮；高危操作拦截；清理假通过和快照水测试 |
-| **交出去（10）** | `kelin-review`、`kelin-delegate`、`kelin-audit`、`kelin-ui`、`kelin-unslop`、`kelin-brief`、`kelin-ship`、`kelin-release`、`kelin-watch`、`kelin-decision-log` | 带指纹分级自审；跨 CLI 只读/实现委托；全仓只读体检与覆盖声明；渲染界面检查；文字去 AI 味；人话状态简报；分支交付预检；发版计划与闸门；CI 失败分类盯梢；关键决策日志 |
+| **交出去（10）** | `kelin-review`、`kelin-delegate`、`kelin-audit`、`kelin-ui`、`kelin-unslop`、`kelin-brief`、`kelin-ship`、`kelin-release`、`kelin-watch`、`kelin-decision-log` | 带指纹分级自审；跨 CLI 只读/实现委托；全仓只读体检与覆盖声明；前端设计规范与渲染界面审查；文字去 AI 味；人话状态简报；分支交付预检；发版计划与闸门；CI 失败分类盯梢；关键决策日志 |
 | **接得住（6）** | `kelin-recall`、`kelin-branches`、`kelin-agents`、`kelin-neat`、`kelin-reflect`、`kelin-principles` | 从仓库状态重建现场；分支清理看板（只报不删）；`AGENTS.md` 预算体检；全仓文档口径对齐；事后复盘沉淀；十条操作底线与六条工程原则 |
 | **验证自己（6）** | `kelin-evals`、`kelin-docs`、`kelin-verify-stack`、`kelin-verify-app`、`kelin-benchmark`、`kelin-health` | skill 触发与结构 eval；生成索引与漂移检查；开真实无头会话验插件；生成项目本地 `verify-*` 验收手册；5 轮性能取证；一键跑完 7 项离线健康检查 |
 
@@ -238,7 +238,7 @@ node skills/kelin-verify-stack/scripts/verify-stack.mjs run --all --live --outpu
 | --- | --- | --- |
 | `run --all`（静态） / `smoke` | 0 | 每次改动与日常提交 |
 | 单个 live 功能 | 约 42 万 tokens（多命中缓存，10-20 秒） | 只改单个 skill 后定向复核 |
-| `run --all --live`（18 个 live 配方） | 按单个约 42 万 tokens 估算，串行执行（历史 10 个配方实测约 420 万 tokens、3 分钟） | 发版前、大改多个 skill 后 |
+| `run --all --live`（19 个 live 配方） | 按单个约 42 万 tokens 估算，串行执行（历史 10 个配方实测约 420 万 tokens、3 分钟） | 发版前、大改多个 skill 后 |
 | 单个子代理 | 10 万级上下文（最多 2 个） | 明确窄任务，小改用 `kelin-mode light` |
 
 **安全与刻意不做**：
@@ -291,7 +291,7 @@ node skills/kelin-verify-stack/scripts/verify-stack.mjs run --changed skills/kel
 
 | pstack | kelin-stack | 取舍原因 |
 | --- | --- | --- |
-| 46 个 skill | 40 个 skill | 只保留对应真实工程故障的命令，不凑数 |
+| 46 个 skill | 41 个 skill | 只保留对应真实工程故障的命令，不凑数 |
 | `poteto-mode` | `kelin-mode` | 加入 24GB 内存预算、9 剧本路由（5 主轨道 + 4 轻剧本）与老仓库切片 |
 | T3 / 宿主外编排 | 不做 | 避免与宿主自身调度冲突；改为 SessionStart 注入 + `kelin-delegate` |
 | swarm / arena 多代理 | 最多 2 个（1 写 1 读） | 防止 24GB 本机开 3 个以上会话拖进 swap |
@@ -308,7 +308,7 @@ kelin-stack/
 ├── hooks/               # 跨宿主钩子脚本、run-node.sh、ZCode hooks.json 与 WorkBuddy workbuddy-hooks.json
 ├── rules/               # Antigravity 常驻规则（AGENTS.md）
 ├── assets/              # 插件图标（logo.svg）与 README 视觉资产（assets/readme/）
-├── skills/              # 40 个 skill，完整索引见 docs/skills.md
+├── skills/              # 41 个 skill，完整索引见 docs/skills.md
 ├── agents/              # 3 个子代理：kelin-reviewer / kelin-verifier / kelin-worker
 ├── evals/               # 触发 eval 与行为 fixture eval
 ├── install.sh           # antigravity 原生插件 / codex 跨宿主安装器
@@ -325,4 +325,4 @@ kelin-stack/
 
 ## 许可
 
-MIT。设计灵感来自 pstack（Cursor，MIT）与 open-pstack（Eric Litman，MIT），详见 [NOTICE](NOTICE)。仓内文本、脚本与验证器均为独立中文工程实现，未逐字复制上游源码。
+MIT。设计灵感来自 pstack（Cursor，MIT）、open-pstack（Eric Litman，MIT）与 demolab（Google LLC，Apache-2.0），详见 [NOTICE](NOTICE)。仓内文本、脚本与验证器均为独立中文工程实现，未逐字复制上游源码。

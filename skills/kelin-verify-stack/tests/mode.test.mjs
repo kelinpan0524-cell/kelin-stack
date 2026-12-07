@@ -951,6 +951,28 @@ test('mode route enforces read-only guardrail and routes lightweight playbooks (
   const cleanBranches = route('看看哪些分支能删，清理一下工作树');
   assert.equal(cleanBranches.mode, 'babysit');
 
+  // Deep research routing attaches kelin-deepsearch only on broad/comparison research, keeps narrow codebase investigation lean, and respects write intent
+  for (const deepTask of [
+    '帮我做个深度调研，技术选型对比 SQLite 和 Postgres',
+    'deep research comparing three React state libraries',
+    '只读深度调研对比方案 A 和方案 B，别改代码',
+  ]) {
+    const deepRes = route(deepTask);
+    assert.equal(deepRes.mode, 'investigate', `deep research misrouted: ${deepTask}`);
+    assert.equal(deepRes.readOnly, true);
+    assert.equal(deepRes.setupArgs, undefined);
+    assert.ok(deepRes.companionSkills.includes('kelin-deepsearch'), `missing kelin-deepsearch: ${deepTask}`);
+    assert.ok(deepRes.companionSkills.includes('kelin-unslop'));
+  }
+
+  const narrowExplain = route('讲讲这个登录模块怎么工作的');
+  assert.equal(narrowExplain.mode, 'investigate');
+  assert.ok(!narrowExplain.companionSkills.includes('kelin-deepsearch'));
+
+  const writeAfterResearch = route('技术选型调研后帮我实现缓存模块');
+  assert.equal(writeAfterResearch.mode, 'feature');
+  assert.equal(writeAfterResearch.readOnly, false);
+
   // Resume & pause playbooks without active state
   const pickup = route('我们做到哪了，接着上次继续');
   assert.equal(pickup.mode, 'resume');

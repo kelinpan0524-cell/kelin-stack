@@ -24,6 +24,15 @@ This project is an independent ZCode & Antigravity implementation inspired by:
 - impeccable (Apache License 2.0) is an optional external UI skill. kelin-ui
   delegates to it when it is installed and ships its own checklist otherwise.
   No impeccable code or text is copied into this repository.
+- demolab, https://github.com/google-gemini/demolab
+  Copyright Google LLC, Apache License 2.0. Its gemini-frontend-design
+  principles (opening format fit, strict 3-size body typography discipline,
+  zero decorative UI chrome, copy/transition hygiene, and multi-viewport visual
+  inspection) inspired the design-craft upgrade in kelin-ui; its deep-research
+  principles (orient-first decomposition, parallel budgeted subagent tracks,
+  primary-source verification, straggler cancellation, and unresolved-gap
+  reporting) inspired kelin-deepsearch. No upstream source file or prose is
+  copied verbatim.
 
 No upstream source file is copied verbatim. The skill text, scripts, tests and
 verification harness in this repository were written for ZCode and Antigravity
