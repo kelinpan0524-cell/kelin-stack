@@ -955,8 +955,10 @@ test('mode route enforces read-only guardrail and routes lightweight playbooks (
   for (const deepTask of [
     '帮我做个深度调研，技术选型对比 SQLite 和 Postgres',
     '做个开源数据库的深度调研，对比 SQLite 和 PostgreSQL',
+    '做个深度调研看看三个开源表单工具怎么收费',
     'deep research comparing three React state libraries',
     '只读深度调研对比方案 A 和方案 B，别改代码',
+    '调研一下技术选型：SQLite 和 PostgreSQL 该选哪个',
   ]) {
     const deepRes = route(deepTask);
     assert.equal(deepRes.mode, 'investigate', `deep research misrouted: ${deepTask}`);
@@ -966,28 +968,38 @@ test('mode route enforces read-only guardrail and routes lightweight playbooks (
     assert.ok(deepRes.companionSkills.includes('kelin-unslop'));
   }
 
-  const narrowExplain = route('讲讲这个登录模块怎么工作的');
-  assert.equal(narrowExplain.mode, 'investigate');
-  assert.ok(!narrowExplain.companionSkills.includes('kelin-deepsearch'));
+  for (const leanRoTask of [
+    '讲讲这个登录模块怎么工作的',
+    '帮我调研给现场表单加个扫码入口的可行性',
+  ]) {
+    const leanRes = route(leanRoTask);
+    assert.equal(leanRes.mode, 'investigate', `lean read-only misrouted: ${leanRoTask}`);
+    assert.equal(leanRes.readOnly, true);
+    assert.ok(!leanRes.companionSkills.includes('kelin-deepsearch'), `unexpected kelin-deepsearch: ${leanRoTask}`);
+  }
 
-  const uiSelectionPage = route('给技术选型页面加个筛选框');
-  assert.equal(uiSelectionPage.mode, 'feature');
-  assert.equal(uiSelectionPage.readOnly, false);
-  assert.ok(!uiSelectionPage.companionSkills.includes('kelin-deepsearch'));
-  assert.ok(uiSelectionPage.companionSkills.includes('kelin-ui'));
+  for (const uiWriteTask of [
+    '给技术选型页面加个筛选框',
+    '把技术选型对比页面的按钮改成蓝色',
+  ]) {
+    const uiRes = route(uiWriteTask);
+    assert.equal(uiRes.mode, 'feature', `UI write misrouted: ${uiWriteTask}`);
+    assert.equal(uiRes.readOnly, false);
+    assert.ok(!uiRes.companionSkills.includes('kelin-deepsearch'));
+    assert.ok(uiRes.companionSkills.includes('kelin-ui'));
+  }
 
-  const buildSelectionPage = route('做个技术选型页面');
-  assert.equal(buildSelectionPage.mode, 'feature');
-  assert.equal(buildSelectionPage.readOnly, false);
-  assert.ok(!buildSelectionPage.companionSkills.includes('kelin-deepsearch'));
-
-  const writeAfterResearch = route('技术选型调研后帮我实现缓存模块');
-  assert.equal(writeAfterResearch.mode, 'feature');
-  assert.equal(writeAfterResearch.readOnly, false);
-
-  const writeAfterModifiedResearch = route('做个开源数据库的深度调研后帮我实现缓存模块');
-  assert.equal(writeAfterModifiedResearch.mode, 'feature');
-  assert.equal(writeAfterModifiedResearch.readOnly, false);
+  for (const writeTask of [
+    '做个技术选型页面',
+    '做个报价计算器并调研同类产品',
+    '技术选型调研后帮我实现缓存模块',
+    '做个开源数据库的深度调研后帮我实现缓存模块',
+  ]) {
+    const writeRes = route(writeTask);
+    assert.equal(writeRes.mode, 'feature', `write task misrouted: ${writeTask}`);
+    assert.equal(writeRes.readOnly, false);
+    assert.ok(!writeRes.companionSkills.includes('kelin-deepsearch'));
+  }
 
   // Resume & pause playbooks without active state
   const pickup = route('我们做到哪了，接着上次继续');
