@@ -955,6 +955,8 @@ test('mode route enforces read-only guardrail and routes lightweight playbooks (
   for (const deepTask of [
     '帮我做个深度调研，技术选型对比 SQLite 和 Postgres',
     '做个开源数据库的深度调研，对比 SQLite 和 PostgreSQL',
+    '做个开源表单工具的深度调研',
+    '做个 SQLite 和 Postgres 的深度调研',
     '做个深度调研看看三个开源表单工具怎么收费',
     'deep research comparing three React state libraries',
     '只读深度调研对比方案 A 和方案 B，别改代码',
@@ -991,7 +993,10 @@ test('mode route enforces read-only guardrail and routes lightweight playbooks (
 
   for (const writeTask of [
     '做个技术选型页面',
+    '做个竞品调研页面',
+    '做个深度调研的页面',
     '做个报价计算器并调研同类产品',
+    '做个报价页面并做竞品的深度调研',
     '技术选型调研后帮我实现缓存模块',
     '做个开源数据库的深度调研后帮我实现缓存模块',
   ]) {
