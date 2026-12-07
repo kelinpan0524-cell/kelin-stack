@@ -15,7 +15,7 @@
 | `/kelin-ci` | 把 kelin-stack 的检查装进任意仓库的 CI、PR 模板和本地 pre-commi… | 有 | 有 |
 | `/kelin-correctness` | 回答“怎么知道 AI 写的代码是对的” | 无 | 有 |
 | `/kelin-decision-log` | 记录关键决策：时间、阶段、做了什么决定、为什么、证据、结果 | 有 | 无 |
-| `/kelin-deepsearch` | 多角度深度调研：先摸清全貌再拆解子问题，分轨并发核验一手信源并汇总带引用报告 | 无 | 有 |
+| `/kelin-deepsearch` | 多角度深度调研：先摸清全貌再拆解子问题，分轨核验一手信源并汇总带引用报告 | 无 | 有 |
 | `/kelin-delegate` | 把边界清楚的单次任务委托给外部 CLI（codex、antigravity、zcode 无头… | 有 | 无 |
 | `/kelin-docs` | 从 skills 目录生成文档：skill 索引、命令速查、一页 agent digest，… | 有 | 有 |
 | `/kelin-evals` | 给 skill 自己做验收：静态检查结构、描述触发词、引用文件和长度 | 有 | 有 |
