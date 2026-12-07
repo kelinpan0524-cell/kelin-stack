@@ -685,6 +685,10 @@ export async function runSmoke(options) {
       record('wb-session-start', ssOk, ssOk ? 'installed hook additionalContext ok' : (ss.stderr || ss.stdout).trim().slice(0, 160));
 
       const ptuEnv = { ...wbEnv, KELIN_SAFETY: 'strict' };
+      const ssMatcher = installedHooks?.hooks?.SessionStart?.[0]?.matcher || '';
+      const ssMatcherOk = Boolean(ssMatcher) && new RegExp(ssMatcher).test('startup');
+      const ptuMatcherOk =
+        Boolean(ptuMatcher) && new RegExp(ptuMatcher).test('Bash') && new RegExp(ptuMatcher).test('NotebookEdit');
       const ptuDeny = ptuCmd
         ? spawnSync('/bin/sh', ['-c', ptuCmd], {
             encoding: 'utf8',
@@ -699,13 +703,13 @@ export async function runSmoke(options) {
             env: ptuEnv,
           })
         : { status: 1, stdout: '', stderr: 'missing installed PreToolUse command' };
-      let ptuOk = ptuDeny.status === 0 && ptuAllow.status === 0 && ptuAllow.stdout === '' && ptuMatcher.includes('NotebookEdit');
+      let ptuOk = ssMatcherOk && ptuMatcherOk && ptuDeny.status === 0 && ptuAllow.status === 0 && ptuAllow.stdout === '';
       try {
         ptuOk = ptuOk && JSON.parse(ptuDeny.stdout)?.hookSpecificOutput?.permissionDecision === 'deny';
       } catch {
         ptuOk = false;
       }
-      record('wb-pre-tool-use', ptuOk, ptuOk ? 'installed hook deny+allow+matcher verified' : 'pre-tool-use mismatch');
+      record('wb-pre-tool-use', ptuOk, ptuOk ? 'installed hook matchers+deny+allow verified' : 'pre-tool-use mismatch');
 
       const uninst = spawnSync('bash', [path.join(pluginRoot, 'install.sh'), '--host', 'workbuddy', '--scope', 'user', '--uninstall'], { encoding: 'utf8', env: baseEnv });
       const instOk =

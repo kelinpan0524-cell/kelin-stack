@@ -5,7 +5,7 @@
 | 能力 | ZCode | Codex | Antigravity | WorkBuddy |
 | --- | --- | --- | --- | --- |
 | 插件 / skill 发现 | marketplace 插件安装（`.zcode-plugin/`） | 项目 `.agents/skills/` ✓ 实测 | 原生插件（`.antigravity-plugin/plugin.json` + `skills/` + `agents/` + `rules/` + `hooks.json` + `assets/logo.svg`）+ 项目 `.agents/skills/` ✓ 实测（2026-11-20） | 原生本地插件市场（`.codebuddy-plugin/marketplace.json` + `.codebuddy-plugin/plugin.json` + `skills/` + `agents/` + `hooks/hooks.json`）+ 项目 `.workbuddy/skills/` ✓ 实测（2026-12-07） |
-| 用户级安装目录 | —（走插件市场） | `~/.agents/skills/` ✓ 实测（2026-11-17 codex 会话确认发现 kelin skills） | `~/.gemini/config/plugins/kelin-stack/`（完整原生插件）或 `~/.gemini/config/skills/`（`--subset` 子集）✓ 实测（2026-11-20） | `~/.workbuddy/plugins/marketplaces/kelin-stack-market/plugins/kelin-stack/`（完整原生插件，自动登记 `known_marketplaces.json` 与 `settings.json`）或 `~/.workbuddy/skills/`（`--subset` 子集）✓ 实测（2026-12-07） |
+| 用户级安装目录 | —（走插件市场） | `~/.agents/skills/` ✓ 实测（2026-11-17 codex 会话确认发现 kelin skills） | `~/.gemini/config/plugins/kelin-stack/`（完整原生插件）或 `~/.gemini/config/skills/`（`--subset` 子集）✓ 实测（2026-11-20） | `~/.workbuddy/plugins/marketplaces/kelin-stack-market/plugins/kelin-stack/`（完整原生插件目录，不改写 WorkBuddy 私有配置，首次在客户端添加该本地市场并启用）或 `~/.workbuddy/skills/`（`--subset` 子集）✓ 实测（2026-12-07） |
 | 钩子（SessionStart / PreToolUse） | `hooks/hooks.json` ✓ 实测 | 不支持（同步为 Codex 插件包时必须排除 ZCode `hooks/hooks.json`） | 根目录 `hooks.json` ✓ 实测（2026-11-20；`PreToolUse` 用 `ask` 交回默认权限、`force_ask` 强询问、`deny` 硬拦截） | `hooks/workbuddy-hooks.json`（安装时落为 `hooks/hooks.json`）+ `hooks/run-node.sh`（自动定位 WorkBuddy 内置或系统 Node）✓ 实测（2026-12-07；`SessionStart` 输出 `additionalContext`，`PreToolUse` 覆盖 `Bash`/`Write`/`Edit`/`MultiEdit`/`NotebookEdit` 并输出 `permissionDecision`） |
 | 规则 / 激活注入 | SessionStart hook 自动注入 | `~/.codex/AGENTS.md`（本机存在） | 插件内置 `rules/AGENTS.md` 常驻生效 + `SessionStart` 动态注入工作区状态 ✓ 实测（2026-11-20） | `SessionStart` 钩子自动注入入口、工作区状态、本地 `verify-*` 与核心纪律 ✓ 实测（2026-12-07；WorkBuddy 插件加载器不自动读 `rules/`） |
 | SKILL_DIR 占位符解析 | 插件环境按 skill 目录执行 | ✓ 实测（模型正确替换为绝对路径） | ✓ 实测（模型正确替换为绝对路径） | 按插件 `skills/` 路径执行（脚本零外部依赖） |
@@ -17,7 +17,7 @@
 | 验证命令 | `verify-stack run --all`（含静态与 `--live`）✓ 原生支持 | 无 ZCode 时用 `offline-check.mjs` + `node --test`（`verify-stack run --all` 仍需本机 ZCode CLI） | 无 ZCode 时用 `offline-check.mjs` + `node --test` + `agy plugin validate --strict`（`verify-stack run --all` 仍需本机 ZCode CLI） | `offline-check.mjs` + `node --test` + `verify-stack.mjs smoke --host workbuddy`（`verify-stack run --all` 仍需本机 ZCode CLI） |
 | symlink 安装 | — | 官方文档声明支持（未实测） | 完整插件用干净复制（避开 `.git` 与 ZCode `hooks/hooks.json`）；子集默认 copy | 完整插件用干净复制（避开 `.git`、ZCode `hooks/hooks.json` 与 Antigravity 根 `hooks.json`）；子集/项目级支持 copy 或 symlink |
 
-实测环境：2026-11-17（macOS，codex-cli 0.169.0-alpha.11.1、agy 1.5.10，探针项目验证发现/脚本/续接/只读）；2026-11-20（macOS，agy 1.5.10，实测 `.antigravity-plugin/plugin.json`、`agy plugin validate --strict`、`GetAllPlugins` 热发现、以及 `agy -p` 下 `SessionStart` 注入与 `PreToolUse` `deny`/`ask` 行为）；2026-12-07（macOS，WorkBuddy 桌面端内置 CodeBuddy 引擎，核实 `known_marketplaces.json`、`settings.json` `enabledPlugins`、`hooks/run-node.sh`、`SessionStart`/`PreToolUse` 契约、子代理 `validate-agent.sh` 与隔离安装/卸载闭环）。
+实测环境：2026-11-17（macOS，codex-cli 0.169.0-alpha.11.1、agy 1.5.10，探针项目验证发现/脚本/续接/只读）；2026-11-20（macOS，agy 1.5.10，实测 `.antigravity-plugin/plugin.json`、`agy plugin validate --strict`、`GetAllPlugins` 热发现、以及 `agy -p` 下 `SessionStart` 注入与 `PreToolUse` `deny`/`ask` 行为）；2026-12-07（macOS，WorkBuddy 桌面端内置 CodeBuddy 引擎，核实本地目录市场结构、`hooks/run-node.sh`、`SessionStart`/`PreToolUse` 契约、子代理格式与隔离安装/卸载闭环）。
 
 ## delegate 适配器备忘（实测踩坑）
 

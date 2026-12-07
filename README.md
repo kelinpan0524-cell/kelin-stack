@@ -184,7 +184,7 @@ node skills/kelin-agents/scripts/ensure-workflow.mjs --global codex --dry-run
 git clone https://github.com/kelinpan0524-cell/kelin-stack.git && cd kelin-stack
 
 # 完整原生插件（40 skills + 3 agents + SessionStart/PreToolUse 钩子）
-# 自动装到 ~/.workbuddy/plugins/marketplaces/kelin-stack-market/ 并登记启用
+# 自动装到 ~/.workbuddy/plugins/marketplaces/kelin-stack-market/（不修改 WorkBuddy 私有配置文件）
 ./install.sh --host workbuddy --scope user --dry-run
 ./install.sh --host workbuddy --scope user
 
@@ -192,11 +192,11 @@ git clone https://github.com/kelinpan0524-cell/kelin-stack.git && cd kelin-stack
 ./install.sh --host workbuddy --scope user --subset "kelin-mode,kelin-plan,kelin-verify,kelin-review"
 ./install.sh --host workbuddy --scope project --path /path/to/your-project
 
-# 安全卸载（仅移除 kelin-stack 市场目录与登记项，不碰其他插件和配置）
+# 安全卸载（仅移除本地市场目录与安装器自有技能条目，不改 WorkBuddy 配置文件）
 ./install.sh --host workbuddy --scope user --uninstall
 ```
 
-装完重启 WorkBuddy / ZCode（Antigravity 下轮热加载生效），输入 `kelin-plan` 或 `/kelin-plan` 即可调用。
+首次安装后，在 WorkBuddy 插件市场添加本地目录 `~/.workbuddy/plugins/marketplaces/kelin-stack-market` 并启用 `kelin-stack@kelin-stack-market`（后续升级重跑脚本即可）。装完重启 WorkBuddy / ZCode（Antigravity 下轮热加载生效），输入 `kelin-plan` 或 `/kelin-plan` 即可调用。
 注意：`kelin-verify-stack`（含 `verify-stack run --all`）依赖 ZCode CLI；无 ZCode 环境可跑 `offline-check.mjs`、`node --test` 与 `verify-stack.mjs smoke --host workbuddy`。
 
 ---

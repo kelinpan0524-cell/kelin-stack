@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -14,6 +14,16 @@ const sessionHook = path.join(repo, 'hooks', 'session-start.mjs');
 const preToolHook = path.join(repo, 'hooks', 'pre-tool-use.mjs');
 const freezeScript = path.join(repo, 'skills', 'kelin-safety', 'scripts', 'freeze.mjs');
 const releaseScript = path.join(repo, 'skills', 'kelin-release', 'scripts', 'release.mjs');
+
+const spawnAsync = (cmd, args, opts) =>
+  new Promise((resolve) => {
+    const child = spawn(cmd, args, opts);
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.on('data', (d) => { stdout += d; });
+    child.stderr?.on('data', (d) => { stderr += d; });
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+  });
 
 test('WorkBuddy native manifest, marketplace, hooks, run-node.sh, and classify mapping are consistent', () => {
   const wb = JSON.parse(readFileSync(path.join(repo, '.codebuddy-plugin', 'plugin.json'), 'utf8'));
@@ -163,7 +173,7 @@ test('WorkBuddy SessionStart and PreToolUse hooks work via run-node.sh including
   }
 });
 
-test('install.sh WorkBuddy native plugin preserves 0600 perms, rolls back post-swap/config faults, guards external markets and symlinks', async () => {
+test('install.sh WorkBuddy native plugin installs cleanly without touching host configs, handles flock/swap-fail/symlinks', async () => {
   const fakeHome = await mkdtemp(path.join(tmpdir(), 'kelin-wb-home-'));
   try {
     const env = { ...process.env, HOME: fakeHome };
@@ -175,20 +185,11 @@ test('install.sh WorkBuddy native plugin preserves 0600 perms, rolls back post-s
     const settingsFile = path.join(wbRoot, 'settings.json');
     const lockFile = path.join(pluginsDir, '.kelin-stack-wb.lock');
 
+    const origKnown = JSON.stringify({ 'workbuddy-builtin': { type: 'directory' } }, null, 2) + '\n';
+    const origSettings = JSON.stringify({ claw: { keepMe: true }, enabledPlugins: { 'weixinpay@workbuddy-builtin': true } }, null, 2) + '\n';
     await mkdir(pluginsDir, { recursive: true });
-    await writeFile(
-      knownFile,
-      JSON.stringify({
-        'workbuddy-builtin': { type: 'directory', source: { source: 'directory', path: '/builtin' }, installLocation: '/builtin' },
-      }, null, 2),
-    );
-    await writeFile(
-      settingsFile,
-      JSON.stringify({
-        claw: { keepMe: true },
-        enabledPlugins: { 'weixinpay@workbuddy-builtin': true },
-      }, null, 2),
-    );
+    await writeFile(knownFile, origKnown);
+    await writeFile(settingsFile, origSettings);
     chmodSync(settingsFile, 0o600);
 
     const dry = spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user', '--dry-run'], { encoding: 'utf8', env });
@@ -213,7 +214,9 @@ test('install.sh WorkBuddy native plugin preserves 0600 perms, rolls back post-s
     assert.equal(existsSync(path.join(pluginDir, '.git')), false);
     assert.equal(existsSync(path.join(pluginDir, 'hooks.json')), false);
 
-    // Preserve strict 0600 permissions on settings.json
+    // Host private configs and permissions must remain 100% untouched
+    assert.equal(readFileSync(knownFile, 'utf8'), origKnown);
+    assert.equal(readFileSync(settingsFile, 'utf8'), origSettings);
     assert.equal(statSync(settingsFile).mode & 0o777, 0o600);
 
     // Staged plugin.json must omit custom hooks override so default hooks/hooks.json loads once without duplication
@@ -226,124 +229,65 @@ test('install.sh WorkBuddy native plugin preserves 0600 perms, rolls back post-s
     assert.match(reviewerMd, /^model: inherit$/m);
     assert.match(reviewerMd, /^color: cyan$/m);
 
-    // Existing marketplaces and settings keys must be preserved
-    const knownAfter = JSON.parse(readFileSync(knownFile, 'utf8'));
-    assert.ok(knownAfter['workbuddy-builtin']);
-    assert.equal(knownAfter['kelin-stack-market']?.installLocation, marketDir);
-    const settingsAfter = JSON.parse(readFileSync(settingsFile, 'utf8'));
-    assert.equal(settingsAfter.claw?.keepMe, true);
-    assert.equal(settingsAfter.enabledPlugins?.['weixinpay@workbuddy-builtin'], true);
-    assert.equal(settingsAfter.enabledPlugins?.['kelin-stack@kelin-stack-market'], true);
+    // Concurrent installs serialized via flock must both succeed cleanly and leave valid installation
+    const [c1, c2] = await Promise.all([
+      spawnAsync('bash', [installer, '--host', 'workbuddy', '--scope', 'user'], { env }),
+      spawnAsync('bash', [installer, '--host', 'workbuddy', '--scope', 'user'], { env }),
+    ]);
+    assert.equal(c1.status, 0, c1.stderr);
+    assert.equal(c2.status, 0, c2.stderr);
+    assert.equal(existsSync(path.join(pluginDir, '.codebuddy-plugin', 'plugin.json')), true);
 
-    // Post-swap failure and second-config write failure during upgrade must both roll back old dir + old configs intact
+    // Simulated swap failure leaves existing plugin intact
     const sentinel = path.join(pluginDir, '.old-version-sentinel');
     await writeFile(sentinel, 'prev-v1\n');
-    const knownBeforeFail = readFileSync(knownFile, 'utf8');
-    const settingsBeforeFail = readFileSync(settingsFile, 'utf8');
-
-    const postSwapFail = spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user'], {
+    const swapFail = spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user'], {
       encoding: 'utf8',
       env: { ...env, KELIN_INSTALL_SIMULATE_SWAP_FAIL: '1' },
     });
-    assert.notEqual(postSwapFail.status, 0);
+    assert.notEqual(swapFail.status, 0);
     assert.equal(readFileSync(sentinel, 'utf8'), 'prev-v1\n');
-    assert.equal(readFileSync(knownFile, 'utf8'), knownBeforeFail);
 
-    const settingsFail = spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user'], {
-      encoding: 'utf8',
-      env: { ...env, KELIN_INSTALL_SIMULATE_SETTINGS_FAIL: '1' },
-    });
-    assert.notEqual(settingsFail.status, 0);
-    assert.equal(readFileSync(sentinel, 'utf8'), 'prev-v1\n');
-    assert.equal(readFileSync(knownFile, 'utf8'), knownBeforeFail);
-    assert.equal(readFileSync(settingsFile, 'utf8'), settingsBeforeFail);
-    assert.equal(statSync(settingsFile).mode & 0o777, 0o600);
-
-    // Uninstall failure during second-config write must also roll back dir + known_marketplaces + settings
-    const uninstFail = spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user', '--uninstall'], {
-      encoding: 'utf8',
-      env: { ...env, KELIN_INSTALL_SIMULATE_SETTINGS_FAIL: '1' },
-    });
-    assert.notEqual(uninstFail.status, 0);
-    assert.equal(readFileSync(sentinel, 'utf8'), 'prev-v1\n');
-    assert.equal(readFileSync(knownFile, 'utf8'), knownBeforeFail);
-    assert.equal(readFileSync(settingsFile, 'utf8'), settingsBeforeFail);
-
-    // Active live-PID lock must block concurrent install/uninstall
-    await writeFile(lockFile, JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString() }));
-    assert.notEqual(spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user'], { encoding: 'utf8', env }).status, 0);
-    assert.notEqual(spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user', '--uninstall'], { encoding: 'utf8', env }).status, 0);
-    await rm(lockFile, { force: true });
-
-    // Symlink lock file must be refused without truncating target
+    // Symlink lock file must be refused without truncating target on install or uninstall
     const lockTarget = path.join(fakeHome, 'lock-precious.txt');
     await writeFile(lockTarget, 'keep-lock-target\n');
+    await rm(lockFile, { force: true });
     await symlink(lockTarget, lockFile);
     assert.notEqual(spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user'], { encoding: 'utf8', env }).status, 0);
     assert.equal(readFileSync(lockTarget, 'utf8'), 'keep-lock-target\n');
+    assert.notEqual(spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user', '--uninstall'], { encoding: 'utf8', env }).status, 0);
+    assert.equal(readFileSync(lockTarget, 'utf8'), 'keep-lock-target\n');
     await rm(lockFile, { force: true });
 
-    // Real uninstall removes only our marketplace and pluginId while preserving user data, 0600 mode, and cleans up lock
-    const uninst = spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user', '--uninstall'], { encoding: 'utf8', env });
-    assert.equal(uninst.status, 0, uninst.stdout + uninst.stderr);
-    assert.equal(existsSync(marketDir), false);
-    assert.equal(existsSync(lockFile), false);
-    assert.equal(statSync(settingsFile).mode & 0o777, 0o600);
-    const knownUninst = JSON.parse(readFileSync(knownFile, 'utf8'));
-    assert.ok(knownUninst['workbuddy-builtin']);
-    assert.equal(knownUninst['kelin-stack-market'], undefined);
-    const settingsUninst = JSON.parse(readFileSync(settingsFile, 'utf8'));
-    assert.equal(settingsUninst.claw?.keepMe, true);
-    assert.equal(settingsUninst.enabledPlugins?.['weixinpay@workbuddy-builtin'], true);
-    assert.equal(settingsUninst.enabledPlugins?.['kelin-stack@kelin-stack-market'], undefined);
-
-    // External same-name marketplace registered via host (e.g. github) must NOT be overwritten or uninstalled
-    const extKnown = {
-      'workbuddy-builtin': knownUninst['workbuddy-builtin'],
-      'kelin-stack-market': {
-        type: 'github',
-        source: { source: 'github', repo: 'someone/kelin-stack' },
-        installLocation: '/external/cache/kelin-stack-market',
-      },
-    };
-    const extSettings = {
-      claw: { keepMe: true },
-      enabledPlugins: { 'weixinpay@workbuddy-builtin': true, 'kelin-stack@kelin-stack-market': true },
-    };
-    await writeFile(knownFile, `${JSON.stringify(extKnown, null, 2)}\n`);
-    await writeFile(settingsFile, `${JSON.stringify(extSettings, null, 2)}\n`);
-    chmodSync(settingsFile, 0o600);
-
-    assert.notEqual(spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user'], { encoding: 'utf8', env }).status, 0);
-    assert.deepEqual(JSON.parse(readFileSync(knownFile, 'utf8')), extKnown);
-    assert.notEqual(spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user', '--uninstall'], { encoding: 'utf8', env }).status, 0);
-    assert.deepEqual(JSON.parse(readFileSync(knownFile, 'utf8')), extKnown);
-    assert.deepEqual(JSON.parse(readFileSync(settingsFile, 'utf8')), extSettings);
-
-    // Reset clean configs for symlink and subset tests
-    await writeFile(knownFile, `${JSON.stringify({ 'workbuddy-builtin': knownUninst['workbuddy-builtin'] }, null, 2)}\n`);
-    await writeFile(settingsFile, `${JSON.stringify({ enabledPlugins: {} }, null, 2)}\n`);
-
-    // Refuse symlink settings.json without modifying target
-    const secretFile = path.join(fakeHome, 'precious.json');
-    await writeFile(secretFile, '{"keep":true}\n');
-    await rm(settingsFile, { force: true });
-    await symlink(secretFile, settingsFile);
-    assert.notEqual(spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user'], { encoding: 'utf8', env }).status, 0);
-    assert.equal(readFileSync(secretFile, 'utf8'), '{"keep":true}\n');
-    await rm(settingsFile, { force: true });
-    await writeFile(settingsFile, '{"enabledPlugins":{}}\n');
-
-    // Refuse symlink ~/.workbuddy/skills pointing to external shared skills directory on subset install & uninstall
+    // Symlink ~/.workbuddy/skills must fail native uninstall BEFORE touching installed marketDir
     const sharedSkills = path.join(fakeHome, 'shared-skills-pool');
     await mkdir(path.join(sharedSkills, 'kelin-plan'), { recursive: true });
     await writeFile(path.join(sharedSkills, 'kelin-plan', 'SKILL.md'), 'shared\n');
     await writeFile(path.join(sharedSkills, '.kelin-install.json'), JSON.stringify({ entries: ['kelin-plan'] }));
     await symlink(sharedSkills, path.join(wbRoot, 'skills'));
-    assert.notEqual(spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user', '--subset', 'kelin-plan'], { encoding: 'utf8', env }).status, 0);
     assert.notEqual(spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user', '--uninstall'], { encoding: 'utf8', env }).status, 0);
+    assert.equal(existsSync(path.join(pluginDir, '.codebuddy-plugin', 'plugin.json')), true, 'marketDir must not be deleted if skills guard fails');
     assert.equal(readFileSync(path.join(sharedSkills, 'kelin-plan', 'SKILL.md'), 'utf8'), 'shared\n');
+    assert.notEqual(spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user', '--subset', 'kelin-plan'], { encoding: 'utf8', env }).status, 0);
     await rm(path.join(wbRoot, 'skills'), { force: true });
+
+    // Real uninstall removes only marketDir while leaving host configs 100% untouched
+    const uninst = spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user', '--uninstall'], { encoding: 'utf8', env });
+    assert.equal(uninst.status, 0, uninst.stdout + uninst.stderr);
+    assert.equal(existsSync(marketDir), false);
+    assert.equal(readFileSync(knownFile, 'utf8'), origKnown);
+    assert.equal(readFileSync(settingsFile, 'utf8'), origSettings);
+    assert.equal(statSync(settingsFile).mode & 0o777, 0o600);
+
+    // Refuse symlink .kelin-install.json manifest on subset install without overwriting target
+    const wbSkillsDir = path.join(wbRoot, 'skills');
+    const decoyManifest = path.join(fakeHome, 'decoy-manifest.json');
+    await mkdir(wbSkillsDir, { recursive: true });
+    await writeFile(decoyManifest, '{"keep":true}\n');
+    await symlink(decoyManifest, path.join(wbSkillsDir, '.kelin-install.json'));
+    assert.notEqual(spawnSync('bash', [installer, '--host', 'workbuddy', '--scope', 'user', '--subset', 'kelin-plan'], { encoding: 'utf8', env }).status, 0);
+    assert.equal(readFileSync(decoyManifest, 'utf8'), '{"keep":true}\n');
+    await rm(path.join(wbSkillsDir, '.kelin-install.json'), { force: true });
 
     // Refuse foreign marketplace dir without valid manifest
     await mkdir(marketDir, { recursive: true });
