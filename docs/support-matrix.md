@@ -17,12 +17,12 @@
 | 验证命令 | `verify-stack run --all`（含静态与 `--live`）✓ 原生支持 | 无 ZCode 时用 `offline-check.mjs` + `node --test`（`verify-stack run --all` 仍需本机 ZCode CLI） | 无 ZCode 时用 `offline-check.mjs` + `node --test` + `agy plugin validate --strict`（`verify-stack run --all` 仍需本机 ZCode CLI） | `offline-check.mjs` + `node --test` + `verify-stack.mjs smoke --host workbuddy`（`verify-stack run --all` 仍需本机 ZCode CLI） |
 | symlink 安装 | — | 官方文档声明支持（未实测） | 完整插件用干净复制（避开 `.git` 与 ZCode `hooks/hooks.json`）；子集默认 copy | 完整插件用干净复制（避开 `.git`、ZCode `hooks/hooks.json` 与 Antigravity 根 `hooks.json`）；子集/项目级支持 copy 或 symlink |
 
-实测环境：2026-11-17（macOS，codex-cli 0.169.0-alpha.11.1、agy 1.5.10，探针项目验证发现/脚本/续接/只读）；2026-11-20（macOS，agy 1.5.10，实测 `.antigravity-plugin/plugin.json`、`agy plugin validate --strict`、`GetAllPlugins` 热发现、以及 `agy -p` 下 `SessionStart` 注入与 `PreToolUse` `deny`/`ask` 行为）；2026-12-07（macOS，WorkBuddy 桌面端内置 CodeBuddy 引擎，核实本地目录市场结构、`hooks/run-node.sh`、`SessionStart`/`PreToolUse` 契约、子代理格式与隔离安装/卸载闭环）。
+实测环境：2026-11-17（macOS，codex-cli 0.169.0-alpha.11.1、agy 1.5.10，探针项目验证发现/脚本/续接/只读）；2026-11-20（macOS，agy 1.5.10，实测 `.antigravity-plugin/plugin.json`、`agy plugin validate --strict`、`GetAllPlugins` 热发现、以及 `agy -p` 下 `SessionStart` 注入与 `PreToolUse` `deny`/`ask` 行为）；2026-12-07（macOS，WorkBuddy 桌面端内置 CodeBuddy 引擎，核实本地目录市场结构、`hooks/run-node.sh`、`SessionStart`/`PreToolUse` 契约、子代理格式与隔离安装/卸载闭环）；2026-12-14（macOS，codex-cli 0.177.4，实测 `codex exec` 与 `codex exec resume` 显式 `-m gpt-6.3-astra -c model_reasoning_effort="max"` 首轮与跨模型续接覆盖生效）。
 
 ## delegate 适配器备忘（实测踩坑）
 
 - **agy**：prompt 必须用 `-p='<内容>'` 紧贴形式，`-p "<内容>"` 后跟其他旗标会把下一个旗标吞成 prompt；无 `--cwd` 参数，用子进程 cwd 锁定目录；建议带 `--print-timeout`；stderr 出现 `jetski: no output produced` = 工具权限被无头模式自动拒绝（对读类角色是安全失败，如实上报即可）；读类角色用 `--mode plan`（写操作默认拒）。
 - **agy 钩子契约**：原生插件只认根目录 `hooks.json`（不读 `hooks/hooks.json`）；`PreToolUse` 返回 `{}` 会被当成拒绝，放行且不绕过宿主权限必须返回 `{"decision":"ask"}`，高危强询问返回 `{"decision":"force_ask","reason":"..."}`，硬拒绝返回 `{"decision":"deny","reason":"..."}`。
-- **codex**：`-C` 定 cwd；JSONL 事件流（`--json`）与最终消息（`-o`）分开捕获；读类角色用 `-s read-only`；session ID 从 JSONL 事件解析。
+- **codex**：`-C` 定 cwd；默认全角色传递 `-m gpt-6.3-astra` 与 `-c model_reasoning_effort="max"`（支持 `--model` / `--reasoning-effort` 临时覆写，置于 `resume` 之前即可覆盖已有会话的模型与思考档位）；JSONL 事件流（`--json`）与最终消息（`-o`）分开捕获；读类角色用 `-s read-only`；session ID 从 JSONL 事件解析。
 - **workbuddy**：底层为 CodeBuddy 插件引擎，清单位于 `.codebuddy-plugin/plugin.json`；默认扫描 `hooks/hooks.json`，因此通过 `./install.sh --host workbuddy --scope user` 安装到本地市场目录（`~/.workbuddy/plugins/marketplaces/kelin-stack-market/plugins/kelin-stack`）时，会将 `hooks/workbuddy-hooks.json` 落盘为 `hooks/hooks.json` 并剥离清单里的自定义 `hooks` 路径，同时排除 ZCode `hooks/hooks.json` 与 Antigravity 根 `hooks.json` 防止重复加载；桌面端常缺少 Homebrew PATH，统一经 `hooks/run-node.sh` 解析 WorkBuddy 内置或系统 Node。
 - **共用**：SKILL_DIR 是模型替换的占位符（"本 skill 目录"），不是环境变量——skill 文本里必须保留这句解释。

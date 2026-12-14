@@ -33,7 +33,8 @@ node "$SKILL_DIR"/scripts/delegate.mjs run --role review --workspace "<项目绝
 node "$SKILL_DIR"/scripts/delegate.mjs onboard --scan   # 看本机装了哪些 CLI
 ```
 
-- 输出固定 JSON：`status / runner / session_id / resumable / workspace_dirty_after / response`（`role=review` 额外返回从完整未截断输出提取的 `verdict: CLEAN | FINDINGS | MISSING`）；
+- 输出固定 JSON：`status / runner / session_id / resumable / workspace_dirty_after / response`（`role=review` 额外返回从完整未截断输出提取的 `verdict: CLEAN | FINDINGS | MISSING`；`runner=codex` 额外回显实际使用的 `model` 与 `reasoning_effort`）；
+- `codex` runner 全部角色（含 `resume` 续接）默认显式传递 `-m gpt-6.3-astra` 与 `-c model_reasoning_effort="max"`；需要临时覆写时传 `--model <模型>` / `--reasoning-effort <档位>`（仅 `codex` runner 支持）；
 - `role=review` 首轮调用时，若存在仓库审查契约 `REVIEW.md`，`delegate.mjs` 自动将其附在提示词末尾以减少假想边界争论：Git 仓库默认只读取基线分支（`origin/main`/`main` 或 `--review-policy-ref`）中的权威版本，防止待审分支篡改自己的审查口径；需显式使用工作区未合入版本时加 `--allow-worktree-review-policy`；续接会话（`--session`）不重复注入，传 `--no-review-policy` 可关闭；
 - `NEEDS_ROLE_CHOICE`（退出码 12）：这个角色还没选过，把 candidates 给用户看、问一次再存；
 - `USE_HOST`（退出码 13）：偏好是当前宿主自己做——改用本宿主的全新只读子代理，不调外部 CLI；
