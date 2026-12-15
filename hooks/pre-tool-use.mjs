@@ -2,13 +2,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { decide, resolveRedirectTargets } from '../skills/kelin-safety/scripts/check-command.mjs';
-import { decidePath, freezeFile } from '../skills/kelin-safety/scripts/freeze-lib.mjs';
+import { decide, discoverRedirectFreezeHints, resolveRedirectTargets } from '../skills/kelin-safety/scripts/check-command.mjs';
+import { decidePath, freezeFile, resolvePath } from '../skills/kelin-safety/scripts/freeze-lib.mjs';
 
 const hostIndex = process.argv.indexOf('--host');
 const hostArg = hostIndex >= 0 ? process.argv[hostIndex + 1] || '' : '';
 const explicitAgy = hostArg === 'antigravity';
 const explicitWb = hostArg === 'workbuddy';
+const explicitHermes = hostArg === 'hermes';
 const VALID_SAFETY = new Set(['off', 'relaxed', 'strict']);
 
 const safetyMode = () => {
@@ -40,13 +41,17 @@ const agyEnvHint =
   !process.env.CLAUDE_PLUGIN_ROOT;
 
 const MODE = safetyMode();
-if (MODE === 'off' && !explicitAgy && !agyEnvHint) process.exit(0);
+if (MODE === 'off' && !explicitAgy && !explicitHermes && !agyEnvHint) process.exit(0);
 
 let raw = '';
 process.stdin.setEncoding('utf8');
 for await (const chunk of process.stdin) raw += chunk;
 
 const invalidExit = () => {
+  if (explicitHermes) {
+    process.stdout.write(JSON.stringify({ decision: MODE === 'off' ? 'allow' : 'deny', reason: MODE === 'off' ? '' : 'invalid hook payload' }));
+    process.exit(0);
+  }
   if (explicitAgy || (!hostArg && agyEnvHint)) agyDefer();
   process.exit(0);
 };
@@ -64,7 +69,8 @@ const isAgy =
   (!hostArg && (Boolean(input.toolCall) || Array.isArray(input.workspacePaths) || agyEnvHint));
 
 if (MODE === 'off') {
-  if (isAgy) agyDefer();
+  if (explicitHermes) process.stdout.write(JSON.stringify({ decision: 'allow', reason: '' }));
+  else if (isAgy) agyDefer();
   process.exit(0);
 }
 
@@ -91,19 +97,21 @@ const containsPath = (parent, child) => {
 };
 
 const nonAgyBaseDir = () =>
-  explicitWb
-    ? process.env.CODEBUDDY_PROJECT_DIR ||
-      process.env.CODEBUDDY_WORKSPACE_ROOT ||
-      process.env.WORKBUDDY_PROJECT_DIR ||
-      eventCwd ||
-      process.cwd()
-    : process.env.ZCODE_PROJECT_DIR ||
-      process.env.CODEBUDDY_PROJECT_DIR ||
-      process.env.CODEBUDDY_WORKSPACE_ROOT ||
-      process.env.WORKBUDDY_PROJECT_DIR ||
-      process.env.CLAUDE_PROJECT_DIR ||
-      eventCwd ||
-      process.cwd();
+  explicitHermes
+    ? eventCwd || process.cwd()
+    : explicitWb
+      ? process.env.CODEBUDDY_PROJECT_DIR ||
+        process.env.CODEBUDDY_WORKSPACE_ROOT ||
+        process.env.WORKBUDDY_PROJECT_DIR ||
+        eventCwd ||
+        process.cwd()
+      : process.env.ZCODE_PROJECT_DIR ||
+        process.env.CODEBUDDY_PROJECT_DIR ||
+        process.env.CODEBUDDY_WORKSPACE_ROOT ||
+        process.env.WORKBUDDY_PROJECT_DIR ||
+        process.env.CLAUDE_PROJECT_DIR ||
+        eventCwd ||
+        process.cwd();
 
 const pickFreezeRoot = (execDir) => {
   if (!isAgy) return nonAgyBaseDir();
@@ -116,7 +124,13 @@ const pickFreezeRoot = (execDir) => {
 
 const resolveExecDir = () => {
   const base = isAgy ? eventCwd || workspaceList[0] || '' : nonAgyBaseDir();
-  const explicitCwd = typeof toolArgs.Cwd === 'string' ? toolArgs.Cwd : typeof toolArgs.cwd === 'string' ? toolArgs.cwd : '';
+  const explicitCwd = typeof toolArgs.Cwd === 'string'
+    ? toolArgs.Cwd
+    : typeof toolArgs.cwd === 'string'
+      ? toolArgs.cwd
+      : typeof toolArgs.workdir === 'string'
+        ? toolArgs.workdir
+        : '';
   if (!explicitCwd) return base;
   if (explicitCwd === '~' || explicitCwd.startsWith('~/')) return path.join(homedir(), explicitCwd.slice(1));
   return path.isAbsolute(explicitCwd) ? explicitCwd : path.resolve(base || process.cwd(), explicitCwd);
@@ -128,7 +142,49 @@ const resolveTarget = (baseDir, target) => {
   return path.isAbsolute(target) ? target : path.resolve(baseDir, target);
 };
 
-const SHELL_TOOLS = new Set(['Bash', 'run_command']);
+const extractPatchTargets = (patchText) => {
+  const targets = [];
+  if (typeof patchText !== 'string' || !patchText) return targets;
+  for (const line of patchText.split(/\r?\n/)) {
+    const moveMatch = /^\*\*\*\s*Move\s+File:\s*(.+?)\s*->\s*(.+)$/.exec(line);
+    if (moveMatch) {
+      if (moveMatch[1].trim()) targets.push({ target: moveMatch[1].trim(), checkEntry: true });
+      if (moveMatch[2].trim()) targets.push({ target: moveMatch[2].trim(), checkEntry: true });
+      continue;
+    }
+    const delMatch = /^\*\*\*\s*Delete\s+File:\s*(.+)$/.exec(line);
+    if (delMatch && delMatch[1].trim()) {
+      targets.push({ target: delMatch[1].trim(), checkEntry: true });
+      continue;
+    }
+    const match = /^\*\*\*\s*(?:Update\s+File|Add\s+File|Move\s+to):\s*(.+)$/.exec(line);
+    if (match && match[1].trim()) targets.push({ target: match[1].trim(), checkEntry: false });
+  }
+  return targets;
+};
+
+const findFreezeRootsForTarget = (targetPath, baseDir) => {
+  if (!targetPath) return [];
+  const roots = new Set();
+  const walk = (start) => {
+    if (!start) return;
+    let cur = path.resolve(start);
+    while (true) {
+      if (existsSync(freezeFile(cur))) roots.add(cur);
+      const parent = path.dirname(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
+  };
+  walk(targetPath);
+  const leafReal = resolvePath(baseDir || process.cwd(), targetPath, { preserveLeaf: true });
+  if (leafReal) walk(leafReal);
+  const fullReal = resolvePath(baseDir || process.cwd(), targetPath);
+  if (fullReal) walk(fullReal);
+  return [...roots];
+};
+
+const SHELL_TOOLS = new Set(['Bash', 'run_command', 'terminal']);
 const WRITE_TOOLS = new Set([
   'Write',
   'Edit',
@@ -143,6 +199,7 @@ const WRITE_TOOLS = new Set([
   'write_to_file',
   'replace_file_content',
   'multi_replace_file_content',
+  'patch',
 ]);
 
 let result = { decision: 'allow', reason: '' };
@@ -155,27 +212,80 @@ if (SHELL_TOOLS.has(tool)) {
   result = decide(command);
   const execDir = resolveExecDir();
   const freezeRoot = pickFreezeRoot(execDir);
-  if (result.decision !== 'deny' && freezeRoot) {
-    const base = execDir || freezeRoot;
-    for (const target of resolveRedirectTargets(command, base, homedir())) {
-      const guard = decidePath(freezeRoot, target);
-      if (guard.decision === 'deny') {
-        result = guard;
-        break;
+  if (result.decision !== 'deny') {
+    const base = execDir || freezeRoot || process.cwd();
+    const hints = discoverRedirectFreezeHints(command, base, homedir());
+    const hintRoots = new Set();
+    for (const d of hints.enteredDirs) {
+      for (const r of findFreezeRootsForTarget(d, base)) hintRoots.add(r);
+    }
+    for (const c of hints.candidateTargets) {
+      for (const r of findFreezeRootsForTarget(c, base)) hintRoots.add(r);
+    }
+    const checkTarget = (target, extraRoots = []) => {
+      const checkRoots = new Set(extraRoots);
+      if (freezeRoot) checkRoots.add(freezeRoot);
+      for (const r of findFreezeRootsForTarget(target, base)) checkRoots.add(r);
+      for (const rootCandidate of checkRoots) {
+        const guard = decidePath(rootCandidate, target);
+        if (guard.decision === 'deny') {
+          result = guard;
+          return;
+        }
+        if (guard.decision === 'ask' && result.decision === 'allow') result = guard;
       }
-      if (guard.decision === 'ask' && result.decision === 'allow') result = guard;
+    };
+    for (const target of resolveRedirectTargets(command, base, homedir())) {
+      checkTarget(target, hintRoots);
+      if (result.decision === 'deny') break;
+    }
+    if (result.decision !== 'deny') {
+      for (const cand of hints.candidateTargets) {
+        checkTarget(cand);
+        if (result.decision === 'deny') break;
+      }
     }
   }
 } else if (WRITE_TOOLS.has(tool)) {
   const base = isAgy ? eventCwd || workspaceList[0] || '' : nonAgyBaseDir();
   const freezeRoot = pickFreezeRoot(base);
-  if (freezeRoot) {
-    const filePath = [toolArgs.Path, toolArgs.path, toolArgs.TargetFile, toolArgs.file_path, toolArgs.filePath, toolArgs.notebook_path].find((v) => typeof v === 'string') || '';
-    result = decidePath(freezeRoot, resolveTarget(base || freezeRoot, filePath));
+  const filePath = [toolArgs.Path, toolArgs.path, toolArgs.TargetFile, toolArgs.file_path, toolArgs.filePath, toolArgs.notebook_path].find((v) => typeof v === 'string' && v.trim()) || '';
+  const targets = [
+    ...(filePath ? [{ target: filePath, checkEntry: false }] : []),
+    ...extractPatchTargets(toolArgs.patch),
+  ];
+  if (!targets.length) {
+    if (freezeRoot) result = decidePath(freezeRoot, '');
+  } else {
+    for (const entry of targets) {
+      const resolvedTarget = resolveTarget(base || freezeRoot, entry.target);
+      const checkRoots = new Set();
+      if (freezeRoot) checkRoots.add(freezeRoot);
+      for (const r of findFreezeRootsForTarget(resolvedTarget, base || freezeRoot)) checkRoots.add(r);
+      for (const rootCandidate of checkRoots) {
+        const checks = entry.checkEntry
+          ? [decidePath(rootCandidate, resolvedTarget, { preserveLeaf: true }), decidePath(rootCandidate, resolvedTarget)]
+          : [decidePath(rootCandidate, resolvedTarget)];
+        for (const guard of checks) {
+          if (guard.decision === 'deny') {
+            result = guard;
+            break;
+          }
+          if (guard.decision === 'ask' && result.decision === 'allow') result = guard;
+        }
+        if (result.decision === 'deny') break;
+      }
+      if (result.decision === 'deny') break;
+    }
   }
 }
 
 if (result.decision === 'ask' && MODE === 'relaxed') result = { decision: 'allow', reason: '' };
+
+if (explicitHermes) {
+  process.stdout.write(JSON.stringify({ decision: result.decision, reason: result.reason || '' }));
+  process.exit(0);
+}
 
 if (isAgy) {
   if (result.decision === 'deny') {

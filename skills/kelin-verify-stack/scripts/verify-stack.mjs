@@ -48,7 +48,7 @@ function usage() {
     '  verify.mjs features [--plugin DIR]',
     '  verify.mjs classify [--plugin DIR] (--changed a,b | --changed-file FILE | --all) [--output DIR]',
     '  verify.mjs run --output DIR [--plugin DIR] (--all | --feature F... | --changed a,b) [--wide REASON] [--auto] [--live] [--no-live] [--timeout MS]',
-    '  verify.mjs smoke --host antigravity|codex|workbuddy [--plugin DIR] [--output DIR]',
+    '  verify.mjs smoke --host antigravity|codex|workbuddy|hermes [--plugin DIR] [--output DIR]',
     '  verify.mjs self-test --output DIR [--plugin DIR] [--no-live]',
     USAGE_PUBLISH_LINE,
   ].join('\n');
@@ -546,8 +546,8 @@ async function selfTest(options) {
 
 export async function runSmoke(options) {
   const host = options.host;
-  if (host !== 'antigravity' && host !== 'codex' && host !== 'workbuddy') {
-    throw new Error('smoke requires --host antigravity|codex|workbuddy');
+  if (host !== 'antigravity' && host !== 'codex' && host !== 'workbuddy' && host !== 'hermes') {
+    throw new Error('smoke requires --host antigravity|codex|workbuddy|hermes');
   }
   const pluginRoot = path.resolve(options.plugin || path.resolve(import.meta.dirname, '..', '..', '..'));
   const checks = [];
@@ -718,6 +718,88 @@ export async function runSmoke(options) {
         uninst.status === 0 &&
         !existsSync(installedPlugin);
       record('wb-installer-roundtrip', instOk, instOk ? 'dry-run+install+uninstall ok' : (inst.stderr || uninst.stderr || dry.stderr).trim().slice(0, 160));
+    } else if (host === 'hermes') {
+      const hermesManifestPath = path.join(pluginRoot, '.hermes-plugin', 'plugin.yaml');
+      const hermesYaml = existsSync(hermesManifestPath) ? await readFile(hermesManifestPath, 'utf8') : '';
+      const hermesVer = (/^version:\s*["']?([0-9]+\.[0-9]+\.[0-9]+)["']?\s*$/m.exec(hermesYaml) || [])[1] || '';
+      const expectedVer = manifests['.antigravity-plugin/plugin.json']?.version || '';
+      record('hermes-manifest', Boolean(hermesYaml) && hermesVer === expectedVer && hermesYaml.includes('name: kelin-stack'), `version=${hermesVer || 'missing'}`);
+
+      const hermesEnv = { ...baseEnv, HERMES_HOME: path.join(fakeHome, '.hermes') };
+      const dry = spawnSync('bash', [path.join(pluginRoot, 'install.sh'), '--host', 'hermes', '--scope', 'user', '--dry-run'], { encoding: 'utf8', env: hermesEnv });
+      const inst = spawnSync('bash', [path.join(pluginRoot, 'install.sh'), '--host', 'hermes', '--scope', 'user'], { encoding: 'utf8', env: hermesEnv });
+      const installedPlugin = path.join(fakeHome, '.hermes', 'plugins', 'kelin-stack');
+
+      const pyProbe = spawnSync(
+        'python3',
+        [
+          '-c',
+          `import importlib.util, json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+ws = pathlib.Path(sys.argv[2])
+spec = importlib.util.spec_from_file_location("ks_smoke", p / "__init__.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+class Ctx:
+    def __init__(self):
+        self.skills = {}
+        self.tools = {}
+        self.hooks = {}
+        self.commands = {}
+    def register_skill(self, name, path, description=""):
+        self.skills[name] = (str(path), description)
+    def register_tool(self, name, toolset, schema, handler, **kw):
+        self.tools[name] = handler
+    def register_hook(self, name, cb):
+        self.hooks[name] = cb
+    def register_command(self, name, cb, **kw):
+        self.commands[name] = cb
+ctx = Ctx()
+mod.register(ctx)
+deny = ctx.hooks["pre_tool_call"](tool_name="terminal", args={"command": "rm -rf /", "workdir": str(ws)})
+allow = ctx.hooks["pre_tool_call"](tool_name="terminal", args={"command": "ls", "workdir": str(ws)})
+sk = json.loads(ctx.tools["kelin_skill"]({"action": "list"}))
+st = json.loads(ctx.tools["kelin_mode"]({"action": "status", "root": str(ws)}))
+cmd = ctx.commands["kelin"](str(ws))
+print(json.dumps({"skills": sorted(ctx.skills), "tools": sorted(ctx.tools), "hooks": sorted(ctx.hooks), "deny": deny, "allow": allow, "skillCount": sk.get("count"), "phase": st.get("phase"), "cmd": cmd}))`,
+          installedPlugin,
+          wsDir,
+        ],
+        { encoding: 'utf8', env: { ...hermesEnv, KELIN_SAFETY: 'strict' } },
+      );
+      let runtimeOk = inst.status === 0 && pyProbe.status === 0;
+      try {
+        const out = JSON.parse(pyProbe.stdout);
+        runtimeOk =
+          runtimeOk &&
+          out.skills.length === 4 &&
+          out.tools.length === 4 &&
+          out.hooks.includes('pre_tool_call') &&
+          out.hooks.includes('pre_verify') &&
+          out.deny?.action === 'block' &&
+          out.allow === null &&
+          out.skillCount >= 40 &&
+          out.phase === 'intake' &&
+          out.cmd.includes('light/intake');
+      } catch {
+        runtimeOk = false;
+      }
+      record('hermes-runtime-probe', runtimeOk, runtimeOk ? '4 skills + 4 tools + 2 hooks + /kelin ok' : (pyProbe.stderr || pyProbe.stdout || inst.stderr).trim().slice(0, 160));
+
+      const hasHermes = spawnSync('which', ['hermes'], { encoding: 'utf8' }).status === 0;
+      if (hasHermes && inst.status === 0) {
+        const doc = spawnSync('hermes', ['plugins', 'doctor', installedPlugin, '--ci'], { encoding: 'utf8', env: hermesEnv });
+        record('hermes-cli-doctor', doc.status === 0, doc.status === 0 ? 'plugins doctor --ci ok' : (doc.stderr || doc.stdout).trim().slice(0, 160));
+      } else {
+        record('hermes-cli-doctor', true, 'skipped (hermes not installed)', { skipped: true });
+      }
+
+      const ensureWf = spawnSync(process.execPath, [path.join(pluginRoot, 'skills', 'kelin-agents', 'scripts', 'ensure-workflow.mjs'), '--global', 'hermes', '--dry-run'], { encoding: 'utf8', env: hermesEnv });
+      record('hermes-ensure-workflow', ensureWf.status === 0, ensureWf.status === 0 ? 'SOUL.md dry-run ok' : (ensureWf.stderr || ensureWf.stdout).trim().slice(0, 160));
+
+      const uninst = spawnSync('bash', [path.join(pluginRoot, 'install.sh'), '--host', 'hermes', '--scope', 'user', '--uninstall'], { encoding: 'utf8', env: hermesEnv });
+      const instOk = dry.status === 0 && inst.status === 0 && uninst.status === 0 && !existsSync(installedPlugin);
+      record('hermes-installer-roundtrip', instOk, instOk ? 'dry-run+install+uninstall ok' : (inst.stderr || uninst.stderr || dry.stderr).trim().slice(0, 160));
     } else {
       const registry = await loadRegistry();
       const coreSkills = ['kelin-mode', 'kelin-plan', 'kelin-review', 'kelin-verify'];
@@ -739,7 +821,7 @@ export async function runSmoke(options) {
       record('codex-support-matrix', matrixOk, matrixOk ? 'support-matrix present' : 'missing Codex matrix');
     }
   } finally {
-    await rm(tmpRoot, { recursive: true, force: true });
+    await rm(tmpRoot, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });
   }
 
   const report = { ok: checks.every((c) => c.ok), host, plugin: pluginRoot, checks, timestamp: nowIso() };

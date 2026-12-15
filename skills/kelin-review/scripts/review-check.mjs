@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { computeWorktreeFingerprint } from './fingerprint.mjs';
@@ -351,8 +351,33 @@ const main = () => {
       console.error(hint);
       process.exit(2);
     }
-    mkdirSync(path.dirname(stampFile), { recursive: true });
-    writeFileSync(stampFile, `${JSON.stringify(record, null, 2)}\n`);
+    const stampDir = path.dirname(stampFile);
+    const stampDirSt = lstatSync(stampDir, { throwIfNoEntry: false });
+    if (stampDirSt && (stampDirSt.isSymbolicLink() || !stampDirSt.isDirectory())) {
+      console.error(`--write refused: unsafe stamp directory ${stampDir}`);
+      process.exit(2);
+    }
+    const stampSt = lstatSync(stampFile, { throwIfNoEntry: false });
+    if (stampSt && (stampSt.isSymbolicLink() || !stampSt.isFile())) {
+      console.error(`--write refused: unsafe stamp file ${stampFile}`);
+      process.exit(2);
+    }
+    mkdirSync(stampDir, { recursive: true });
+    const realRoot = realpathSync(root);
+    const realStampDir = realpathSync(stampDir);
+    if (realStampDir !== realRoot && !realStampDir.startsWith(`${realRoot}${path.sep}`)) {
+      console.error(`--write refused: stamp directory escapes root ${stampDir}`);
+      process.exit(2);
+    }
+    const tmpStamp = path.join(stampDir, `.review-${process.pid}-${Date.now()}.tmp`);
+    try {
+      writeFileSync(tmpStamp, `${JSON.stringify(record, null, 2)}\n`, { flag: 'wx' });
+      renameSync(tmpStamp, stampFile);
+    } catch (err) {
+      if (existsSync(tmpStamp)) unlinkSync(tmpStamp);
+      console.error(`--write failed: ${err.message}`);
+      process.exit(2);
+    }
     const blocked = reportVerdict === 'blocked';
     console.log(JSON.stringify({ ok: !blocked, status: blocked ? 'BLOCKED' : 'CURRENT', ...record }, null, 2));
     process.exit(blocked ? 1 : 0);

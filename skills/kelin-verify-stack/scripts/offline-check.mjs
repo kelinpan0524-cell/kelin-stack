@@ -27,6 +27,39 @@ for (const rel of manifests) {
 }
 if (new Set(identities).size > 1) fail(`manifest versions disagree: ${identities.join(', ')}`);
 
+const hermesManifest = '.hermes-plugin/plugin.yaml';
+if (existsSync(path.join(root, hermesManifest))) {
+  manifests.push(hermesManifest);
+  try {
+    const raw = await readFile(path.join(root, hermesManifest), 'utf8');
+    const nameMatch = /^name:\s*["']?([A-Za-z0-9._-]+)["']?\s*$/m.exec(raw);
+    const verMatch = /^version:\s*["']?([0-9]+\.[0-9]+\.[0-9]+)["']?\s*$/m.exec(raw);
+    if (!nameMatch || !verMatch) {
+      fail(`${hermesManifest}: missing name or version`);
+    } else {
+      identities.push(`${nameMatch[1]}@${verMatch[1]}`);
+      if (new Set(identities).size > 1) fail(`manifest versions disagree: ${identities.join(', ')}`);
+    }
+    for (const pyFile of ['__init__.py', 'kelin_runtime.py', 'kelin_tools.py', 'kelin_hooks.py', 'kelin_slash.py']) {
+      if (!existsSync(path.join(root, '.hermes-plugin', pyFile))) {
+        fail(`.hermes-plugin/${pyFile}: required for Hermes native plugin`);
+      }
+    }
+    for (const toolName of ['kelin_mode', 'kelin_verify', 'kelin_gate', 'kelin_skill']) {
+      if (!new RegExp(`^\\s*-\\s*${toolName}\\s*$`, 'm').test(raw)) {
+        fail(`${hermesManifest}: missing provides_tools entry ${toolName}`);
+      }
+    }
+    for (const hookName of ['pre_tool_call', 'pre_verify']) {
+      if (!new RegExp(`^\\s*-\\s*${hookName}\\s*$`, 'm').test(raw)) {
+        fail(`${hermesManifest}: missing provides_hooks entry ${hookName}`);
+      }
+    }
+  } catch (error) {
+    fail(`${hermesManifest}: ${error.message}`);
+  }
+}
+
 for (const hookRel of ['hooks/hooks.json', 'hooks.json', 'hooks/workbuddy-hooks.json']) {
   const hookFile = path.join(root, hookRel);
   if (!existsSync(hookFile)) continue;

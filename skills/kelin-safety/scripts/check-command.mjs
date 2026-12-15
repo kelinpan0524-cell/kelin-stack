@@ -405,6 +405,150 @@ export const redirectTargets = (command) => {
   return targets;
 };
 
+const extractDirChangeArg = (segment) => {
+  const match = /^\s*(?:env\s+(?:[A-Za-z_][A-Za-z0-9_]*=[^\s]+\s+)*)?(cd|pushd|popd)(?:\s+(.*))?$/.exec(segment.trim());
+  if (!match) return null;
+  const cmd = match[1];
+  const rest = (match[2] || '').trim();
+  if (cmd === 'popd') return { cmd, arg: '' };
+  if (!rest) return { cmd, arg: '' };
+  let pos = 0;
+  let endOpts = false;
+  while (pos < rest.length) {
+    const word = readShellWord(rest, pos);
+    pos = word.end;
+    if (!word.value) break;
+    if (!endOpts && word.value === '--') {
+      endOpts = true;
+      continue;
+    }
+    if (!endOpts && /^-[LP]+$/.test(word.value)) continue;
+    if (word.dynamic || word.value === '-') return { cmd, dynamic: true, arg: '' };
+    return { cmd, dynamic: false, arg: word.value };
+  }
+  return { cmd, dynamic: false, arg: '' };
+};
+
+const extractCommandSubstitutions = (segment) => {
+  const bodies = [];
+  let quote = '';
+  for (let i = 0; i < segment.length; i += 1) {
+    const ch = segment[i];
+    if (quote === "'") {
+      if (ch === "'") quote = '';
+      continue;
+    }
+    if (ch === '\\' && i + 1 < segment.length) {
+      i += 1;
+      continue;
+    }
+    if (ch === "'" && !quote) {
+      quote = "'";
+      continue;
+    }
+    if (ch === '"') {
+      quote = quote === '"' ? '' : '"';
+      continue;
+    }
+    if (ch === '$' && segment[i + 1] === '(') {
+      let depth = 1;
+      let innerQuote = '';
+      let j = i + 2;
+      for (; j < segment.length && depth > 0; j += 1) {
+        const c = segment[j];
+        if (innerQuote === "'") {
+          if (c === "'") innerQuote = '';
+          continue;
+        }
+        if (c === '\\' && j + 1 < segment.length) {
+          j += 1;
+          continue;
+        }
+        if (c === "'" && !innerQuote) {
+          innerQuote = "'";
+          continue;
+        }
+        if (c === '"') {
+          innerQuote = innerQuote === '"' ? '' : '"';
+          continue;
+        }
+        if (!innerQuote && c === '(') depth += 1;
+        else if (!innerQuote && c === ')') depth -= 1;
+      }
+      if (depth === 0) {
+        bodies.push(segment.slice(i + 2, j - 1));
+        i = j - 1;
+      }
+      continue;
+    }
+    if (ch === '`') {
+      let j = i + 1;
+      for (; j < segment.length; j += 1) {
+        if (segment[j] === '\\' && j + 1 < segment.length) {
+          j += 1;
+          continue;
+        }
+        if (segment[j] === '`') break;
+      }
+      if (j < segment.length && segment[j] === '`') {
+        bodies.push(segment.slice(i + 1, j));
+        i = j;
+      }
+    }
+  }
+  return bodies;
+};
+
+// Track sequential literal cd/pushd/popd (including inside $(...) and backticks) only to discover extra freeze roots.
+export const discoverRedirectFreezeHints = (command, initialDir, home = homedir(), depth = 0) => {
+  if (depth > 4) return { enteredDirs: [], candidateTargets: [] };
+  const cleaned = preprocessShell(command);
+  const enteredDirs = [];
+  const candidateTargets = [];
+  const subshellStack = [];
+  let pushdStack = [];
+  let curDir = initialDir || '';
+  for (const segment of splitSegments(cleaned)) {
+    if (segment === '(') {
+      subshellStack.push({ curDir, pushdStack: [...pushdStack] });
+      continue;
+    }
+    if (segment === ')') {
+      const snap = subshellStack.pop();
+      curDir = snap ? snap.curDir : null;
+      pushdStack = snap ? snap.pushdStack : [];
+      continue;
+    }
+    for (const subBody of extractCommandSubstitutions(segment)) {
+      const nested = discoverRedirectFreezeHints(subBody, curDir || initialDir || '', home, depth + 1);
+      enteredDirs.push(...nested.enteredDirs);
+      candidateTargets.push(...nested.candidateTargets);
+    }
+    const rawTargets = extractRedirectsFromSegment(segment);
+    const embeddedDir = /(?:\$\(|`).*\b(?:cd|pushd|popd)\b/.test(segment);
+    for (const target of rawTargets) {
+      const cand = resolvePathFrom(embeddedDir ? null : curDir, target, home);
+      if (cand) candidateTargets.push(cand);
+    }
+    const dirOp = extractDirChangeArg(segment);
+    if (dirOp) {
+      if (dirOp.cmd === 'popd') {
+        curDir = pushdStack.length ? pushdStack.pop() : null;
+      } else if (dirOp.dynamic) {
+        curDir = null;
+      } else {
+        const nextDir = dirOp.arg ? resolvePathFrom(curDir, dirOp.arg, home) : home;
+        if (dirOp.cmd === 'pushd') pushdStack.push(curDir);
+        curDir = nextDir || null;
+      }
+      if (curDir) enteredDirs.push(curDir);
+    } else if (segmentHasDirChange(segment)) {
+      curDir = null;
+    }
+  }
+  return { enteredDirs: [...new Set(enteredDirs)], candidateTargets: [...new Set(candidateTargets)] };
+};
+
 // Fail-closed under freeze: never predict a cd/pushd/popd target to allow relative writes.
 // Absolute redirects remain allowed if inside the frozen root; relative redirects after cd deny.
 export const resolveRedirectTargets = (command, initialDir, home = homedir()) => {

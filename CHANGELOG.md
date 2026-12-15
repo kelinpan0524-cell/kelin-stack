@@ -1,5 +1,13 @@
 # Changelog
 
+# 0.29.0（2026-12-15）
+
+新增 **Hermes 原生插件支持**（纯 Python 3.9+ 标准库适配层，复用全套 `kelin-stack` 脚本，与 Antigravity / WorkBuddy / ZCode / Codex 五宿主并列）：
+
+- **轻量原生插件适配层（`.hermes-plugin/`）**：新增 `plugin.yaml`、`__init__.py`、`kelin_runtime.py`、`kelin_tools.py`、`kelin_hooks.py` 与 `kelin_slash.py`。为防止 41 个编程技能挤爆个人网关日常对话上下文，仅向 `<available_skills>` 常驻注册 4 个高频核心入口（`kelin-mode`、`kelin-verify`、`kelin-review`、`kelin-ship`，描述均 ≤60 字符）；配套注册 4 个确定性工具（`kelin_mode`、`kelin_verify`、`kelin_gate`、`kelin_skill` 按需读取全部 41 个技能与参考手册）和零模型消耗的 `/kelin` 状态速览命令，工具名与 `hermes-kelin-lead` 完全隔离可共存。
+- **两道运行时硬挂钩（`pre_tool_call` + `pre_verify`）**：升级 `hooks/pre-tool-use.mjs` 支持 `--host hermes`、`terminal`（含 `workdir` 子目录重定向校验）与 `patch`（含 V4A 多文件补丁目标提取），在 `pre_tool_call` 中将安全决策映射为 Hermes 原生 `block`/`approve` 且执行异常 fail-closed（默认 `KELIN_SAFETY=off` 零开销直通）；`pre_verify` 钩子利用 `skills/kelin-review/scripts/fingerprint.mjs` 新增的 CLI 入口核对 `.kelin/acceptance.json` 工作树指纹与 `verify.json` `specHash`，仅对已接入 `kelin-stack` 且修改了代码的仓库在缺少匹配 `VERIFIED` 回执时限次提醒。
+- **原子安装器、全局 SOUL 接入、版本对齐与全量测试**：新增 `skills/kelin-mode/scripts/install-hermes.mjs` 并接入 `install.sh --host hermes`（尊重 `HERMES_HOME`、`flock` 独占锁 + 内核原子目录交换、拒绝软链与覆盖未知目录、不改写 `config.yaml`，支持 `--dry-run`/`--uninstall`/`--subset`/`--scope project`）；`ensure-workflow.mjs` 新增 `--global hermes`（幂等追加 `kelin-stack` 运用规则至 `${HERMES_HOME:-~/.hermes}/SOUL.md` 并拒写软链）；`mode.mjs`、`prefs.mjs`、`offline-check.mjs`、`release.mjs`、`registry.json`、`kelin-policy.json` 与 `verify-stack.mjs smoke --host hermes` 全面接入 Hermes，六处清单版本统一升至 `0.29.0`，新增 `skills/kelin-verify-stack/tests/hermes-plugin.test.mjs` 回归测试并更新文档。
+
 # 0.28.2（2026-12-14）
 
 将 `kelin-delegate` 调用 Codex CLI 的默认模型与思考深度升级为 **`gpt-6.3-astra` + `max`（最高思考）**：
