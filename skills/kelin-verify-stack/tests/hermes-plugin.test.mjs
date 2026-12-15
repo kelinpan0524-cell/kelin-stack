@@ -128,6 +128,22 @@ test('pre-tool-use.mjs --host hermes enforces safety modes and freeze for termin
       ).decision,
       'deny',
     );
+    const linkInDocsToSrc = path.join(dir, 'docs', 'link-to-src.js');
+    await writeFile(path.join(dir, 'src', 'real.js'), 'export const r = 1;\n');
+    await symlink(path.join(dir, 'src', 'real.js'), linkInDocsToSrc);
+    assert.equal(
+      runPtu(
+        {
+          tool_name: 'patch',
+          tool_input: {
+            patch: `*** Begin Patch\n*** Move File: ${linkInDocsToSrc} -> ${path.join(dir, 'src', 'moved-link.js')}\n*** End Patch`,
+          },
+          cwd: dir,
+        },
+        'strict',
+      ).decision,
+      'deny',
+    );
     assert.equal(
       runPtu(
         { tool_name: 'terminal', tool_input: { command: 'echo x > ../docs/escape.txt', workdir: path.join(dir, 'src') }, cwd: dir },
@@ -142,6 +158,34 @@ test('pre-tool-use.mjs --host hermes enforces safety modes and freeze for termin
       ).decision,
       'deny',
     );
+    const outsideSymDir = await mkdtemp(path.join(tmpdir(), 'kelin-hermes-outsym-'));
+    try {
+      const outsideLinkToDocs = path.join(outsideSymDir, 'link-to-docs');
+      await symlink(path.join(dir, 'docs'), outsideLinkToDocs);
+      assert.equal(
+        runPtu(
+          { tool_name: 'terminal', tool_input: { command: `echo x > ${path.join(outsideLinkToDocs, 'via-sym.txt')}`, workdir: outsideSymDir }, cwd: outsideSymDir },
+          'strict',
+        ).decision,
+        'deny',
+      );
+      assert.equal(
+        runPtu(
+          { tool_name: 'terminal', tool_input: { command: `cd "${dir}" && echo x > docs/after-cd.txt`, workdir: outsideSymDir }, cwd: outsideSymDir },
+          'strict',
+        ).decision,
+        'deny',
+      );
+      assert.equal(
+        runPtu(
+          { tool_name: 'terminal', tool_input: { command: `cd "${outsideSymDir}" && echo x > ok-unfrozen.txt`, workdir: outsideSymDir }, cwd: outsideSymDir },
+          'strict',
+        ).decision,
+        'allow',
+      );
+    } finally {
+      await rm(outsideSymDir, { recursive: true, force: true });
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -256,7 +300,7 @@ assert route["ok"] and route["mode"] == "fix", route
 init = json.loads(ctx.tools["kelin_mode"]["handler"]({"action": "init", "root": str(ws), "mode": "light"}))
 assert init["ok"] and init["phase"] == "intake", init
 budget = json.loads(ctx.tools["kelin_mode"]["handler"]({"action": "budget"}))
-assert budget["ok"] and 0 <= budget["maxAgents"] <= 2, budget
+assert budget["exit_code"] == 0 and isinstance(budget.get("ok"), bool) and 0 <= budget["maxAgents"] <= 2, budget
 
 # 3. pre_tool_call safety + freeze + invalid mode fail-closed
 pre_tool = ctx.hooks["pre_tool_call"]
@@ -299,9 +343,22 @@ assert frz_move and frz_move["action"] == "block", frz_move
 # Redirect from outside frozen repo into frozen repo must block
 frz_from_outside = pre_tool(tool_name="terminal", args={"command": f"echo x > {ws / 'docs/from-outside.md'}", "workdir": str(plain)})
 assert frz_from_outside and frz_from_outside["action"] == "block", frz_from_outside
-# Relative path resolves against TERMINAL_CWD (active task cwd), not process cwd
+# Relative path resolves against Hermes gateway scope_terminal_cwd() and TERMINAL_CWD
+import types
 old_cwd = os.getcwd()
 os.chdir(str(plain))
+os.environ.pop("TERMINAL_CWD", None)
+fake_agent_pkg = types.ModuleType("agent")
+fake_runtime_cwd = types.ModuleType("agent.runtime_cwd")
+fake_runtime_cwd.scope_terminal_cwd = lambda: str(ws)
+sys.modules["agent"] = fake_agent_pkg
+sys.modules["agent.runtime_cwd"] = fake_runtime_cwd
+try:
+    frz_scoped = pre_tool(tool_name="write_file", args={"path": "docs/note.md"})
+    assert frz_scoped and frz_scoped["action"] == "block", frz_scoped
+finally:
+    sys.modules.pop("agent.runtime_cwd", None)
+    sys.modules.pop("agent", None)
 os.environ["TERMINAL_CWD"] = str(ws)
 try:
     frz_rel_task = pre_tool(tool_name="write_file", args={"path": "docs/note.md"})
@@ -407,8 +464,8 @@ rev_stamp.unlink()
 tools_mod = mod._load_sibling("ks_tools_check", "kelin_tools.py")
 rt_mod = mod._load_sibling("ks_rt_check", "kelin_runtime.py")
 long_spec = ws / ".kelin" / "long-spec.json"
-long_spec.write_text(json.dumps({"checks": [{"id": "a", "cmd": "true", "timeoutMs": 200000}, {"id": "b", "cmd": "true", "timeoutMs": 200000}]}), encoding="utf-8")
-assert tools_mod._compute_verify_timeout_s(long_spec) >= 430
+long_spec.write_text(json.dumps({"checks": [{"id": "a", "cmd": "true", "timeoutMs": 200000}, {"id": "b", "cmd": "true", "timeoutMs": "600000"}]}), encoding="utf-8")
+assert tools_mod._compute_verify_timeout_s(long_spec) == 830
 long_spec.unlink()
 pid_file = ws / ".kelin" / "child.pid"
 slow_spec = ws / ".kelin" / "slow-spec.json"

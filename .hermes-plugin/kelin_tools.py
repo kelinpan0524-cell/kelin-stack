@@ -122,7 +122,13 @@ def _compute_verify_timeout_s(spec_path: Path) -> int:
                 if not isinstance(item, dict) or item.get("skipped") is True:
                     continue
                 raw_ms = item.get("timeoutMs")
-                ms = int(raw_ms) if isinstance(raw_ms, (int, float)) and raw_ms > 0 else 300_000
+                ms = 300_000
+                if isinstance(raw_ms, (int, float)) and not isinstance(raw_ms, bool) and raw_ms > 0:
+                    ms = int(raw_ms)
+                elif isinstance(raw_ms, str) and raw_ms.strip():
+                    parsed_ms = int(raw_ms.strip())
+                    if parsed_ms > 0:
+                        ms = parsed_ms
                 total_ms += ms
             if total_ms > 0:
                 return min(max(int((total_ms + 30_000) / 1000), 60), 3600)

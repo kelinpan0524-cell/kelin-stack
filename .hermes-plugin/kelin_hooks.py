@@ -24,31 +24,46 @@ PATCH_MOVE_RE = re.compile(r"^(\*\*\*\s*Move\s+File:\s*)(.+?)(\s*->\s*)(.+)$")
 PATCH_TARGET_RE = re.compile(r"^(\*\*\*\s*(?:Update\s+File|Add\s+File|Delete\s+File|Move\s+to):\s*)(.+)$")
 
 
+_CWD_SENTINELS = frozenset({"default", "auto", "none", "null", "cwd", "."})
+
+
+def _valid_abs_cwd(raw: Any) -> Path | None:
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text or text.lower() in _CWD_SENTINELS:
+        return None
+    p = Path(text).expanduser()
+    return Path(os.path.abspath(str(p))) if p.is_absolute() else None
+
+
 def _resolve_task_cwd(task_id: str = "") -> Path:
-    """Resolve the active task/session working directory (matching Hermes file_tools_paths precedence)."""
+    """Resolve active task/session cwd matching Hermes file_tools_paths precedence."""
     tid = (task_id or "").strip() or "default"
     try:
         from tools.terminal_tool import get_session_cwd, resolve_task_overrides
 
-        recorded = get_session_cwd(tid)
-        if isinstance(recorded, str) and recorded.strip():
-            p = Path(recorded.strip()).expanduser()
-            if p.is_absolute():
-                return Path(os.path.abspath(str(p)))
+        hit = _valid_abs_cwd(get_session_cwd(tid))
+        if hit is not None:
+            return hit
         overrides = resolve_task_overrides(tid)
         if isinstance(overrides, dict):
-            ov_cwd = overrides.get("cwd")
-            if isinstance(ov_cwd, str) and ov_cwd.strip():
-                p = Path(ov_cwd.strip()).expanduser()
-                if p.is_absolute():
-                    return Path(os.path.abspath(str(p)))
+            hit = _valid_abs_cwd(overrides.get("cwd"))
+            if hit is not None:
+                return hit
     except Exception:
-        recorded = None
-    env_cwd = (os.environ.get("TERMINAL_CWD") or "").strip()
-    if env_cwd:
-        p = Path(env_cwd).expanduser()
-        if p.is_absolute():
-            return Path(os.path.abspath(str(p)))
+        hit = None
+    try:
+        from agent.runtime_cwd import scope_terminal_cwd
+
+        scoped = _valid_abs_cwd(scope_terminal_cwd())
+        if scoped is not None:
+            return scoped
+    except Exception:
+        scoped = None
+    env_hit = _valid_abs_cwd(os.environ.get("TERMINAL_CWD"))
+    if env_hit is not None:
+        return env_hit
     return Path(os.path.abspath(str(Path.cwd())))
 
 

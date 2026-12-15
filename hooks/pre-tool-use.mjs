@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { decide, resolveRedirectTargets } from '../skills/kelin-safety/scripts/check-command.mjs';
-import { decidePath, freezeFile } from '../skills/kelin-safety/scripts/freeze-lib.mjs';
+import { decidePath, freezeFile, resolvePath } from '../skills/kelin-safety/scripts/freeze-lib.mjs';
 
 const hostIndex = process.argv.indexOf('--host');
 const hostArg = hostIndex >= 0 ? process.argv[hostIndex + 1] || '' : '';
@@ -148,25 +148,54 @@ const extractPatchTargets = (patchText) => {
   for (const line of patchText.split(/\r?\n/)) {
     const moveMatch = /^\*\*\*\s*Move\s+File:\s*(.+?)\s*->\s*(.+)$/.exec(line);
     if (moveMatch) {
-      if (moveMatch[1].trim()) targets.push(moveMatch[1].trim());
-      if (moveMatch[2].trim()) targets.push(moveMatch[2].trim());
+      if (moveMatch[1].trim()) targets.push({ target: moveMatch[1].trim(), checkEntry: true });
+      if (moveMatch[2].trim()) targets.push({ target: moveMatch[2].trim(), checkEntry: true });
       continue;
     }
-    const match = /^\*\*\*\s*(?:Update\s+File|Add\s+File|Delete\s+File|Move\s+to):\s*(.+)$/.exec(line);
-    if (match && match[1].trim()) targets.push(match[1].trim());
+    const delMatch = /^\*\*\*\s*Delete\s+File:\s*(.+)$/.exec(line);
+    if (delMatch && delMatch[1].trim()) {
+      targets.push({ target: delMatch[1].trim(), checkEntry: true });
+      continue;
+    }
+    const match = /^\*\*\*\s*(?:Update\s+File|Add\s+File|Move\s+to):\s*(.+)$/.exec(line);
+    if (match && match[1].trim()) targets.push({ target: match[1].trim(), checkEntry: false });
   }
   return targets;
 };
 
-const findFreezeRootForTarget = (targetPath) => {
-  if (!targetPath) return '';
-  let cur = path.resolve(targetPath);
-  while (true) {
-    if (existsSync(freezeFile(cur))) return cur;
-    const parent = path.dirname(cur);
-    if (parent === cur) return '';
-    cur = parent;
+const findFreezeRootsForTarget = (targetPath, baseDir) => {
+  if (!targetPath) return [];
+  const roots = new Set();
+  const walk = (start) => {
+    if (!start) return;
+    let cur = path.resolve(start);
+    while (true) {
+      if (existsSync(freezeFile(cur))) {
+        roots.add(cur);
+        break;
+      }
+      const parent = path.dirname(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
+  };
+  walk(targetPath);
+  const realTarget = resolvePath(baseDir || process.cwd(), targetPath);
+  if (realTarget) walk(realTarget);
+  return [...roots];
+};
+
+const extractDirChangeRoots = (command, baseDir) => {
+  const roots = new Set();
+  if (typeof command !== 'string' || !command) return [];
+  const dirRe = /(?:^|[;&|(\n])\s*(?:cd|pushd)\s+(?:-[LP]\s+)*(?:--\s+)?("[^"]+"|'[^']+'|[^\s;&|()<>]+)/g;
+  for (const match of command.matchAll(dirRe)) {
+    const raw = (match[1] || '').replace(/^['"]|['"]$/g, '').trim();
+    if (!raw || raw === '-' || raw.includes('$') || raw.includes('`')) continue;
+    const abs = resolveTarget(baseDir || process.cwd(), raw);
+    for (const r of findFreezeRootsForTarget(abs, baseDir)) roots.add(r);
   }
+  return [...roots];
 };
 
 const SHELL_TOOLS = new Set(['Bash', 'run_command', 'terminal']);
@@ -199,11 +228,12 @@ if (SHELL_TOOLS.has(tool)) {
   const freezeRoot = pickFreezeRoot(execDir);
   if (result.decision !== 'deny') {
     const base = execDir || freezeRoot || process.cwd();
+    const cdFreezeRoots = extractDirChangeRoots(command, base);
     for (const target of resolveRedirectTargets(command, base, homedir())) {
-      const checkRoots = [];
-      if (freezeRoot) checkRoots.push(freezeRoot);
-      const targetRoot = findFreezeRootForTarget(target);
-      if (targetRoot && targetRoot !== freezeRoot) checkRoots.push(targetRoot);
+      const checkRoots = new Set();
+      if (freezeRoot) checkRoots.add(freezeRoot);
+      for (const r of cdFreezeRoots) checkRoots.add(r);
+      for (const r of findFreezeRootsForTarget(target, base)) checkRoots.add(r);
       for (const rootCandidate of checkRoots) {
         const guard = decidePath(rootCandidate, target);
         if (guard.decision === 'deny') {
@@ -218,20 +248,33 @@ if (SHELL_TOOLS.has(tool)) {
 } else if (WRITE_TOOLS.has(tool)) {
   const base = isAgy ? eventCwd || workspaceList[0] || '' : nonAgyBaseDir();
   const freezeRoot = pickFreezeRoot(base);
-  if (freezeRoot) {
-    const filePath = [toolArgs.Path, toolArgs.path, toolArgs.TargetFile, toolArgs.file_path, toolArgs.filePath, toolArgs.notebook_path].find((v) => typeof v === 'string' && v.trim()) || '';
-    const targets = [...(filePath ? [filePath] : []), ...extractPatchTargets(toolArgs.patch)];
-    if (!targets.length) {
-      result = decidePath(freezeRoot, '');
-    } else {
-      for (const rawTarget of targets) {
-        const guard = decidePath(freezeRoot, resolveTarget(base || freezeRoot, rawTarget));
-        if (guard.decision === 'deny') {
-          result = guard;
-          break;
+  const filePath = [toolArgs.Path, toolArgs.path, toolArgs.TargetFile, toolArgs.file_path, toolArgs.filePath, toolArgs.notebook_path].find((v) => typeof v === 'string' && v.trim()) || '';
+  const targets = [
+    ...(filePath ? [{ target: filePath, checkEntry: false }] : []),
+    ...extractPatchTargets(toolArgs.patch),
+  ];
+  if (!targets.length) {
+    if (freezeRoot) result = decidePath(freezeRoot, '');
+  } else {
+    for (const entry of targets) {
+      const resolvedTarget = resolveTarget(base || freezeRoot, entry.target);
+      const checkRoots = new Set();
+      if (freezeRoot) checkRoots.add(freezeRoot);
+      for (const r of findFreezeRootsForTarget(resolvedTarget, base || freezeRoot)) checkRoots.add(r);
+      for (const rootCandidate of checkRoots) {
+        const checks = entry.checkEntry
+          ? [decidePath(rootCandidate, resolvedTarget, { preserveLeaf: true }), decidePath(rootCandidate, resolvedTarget)]
+          : [decidePath(rootCandidate, resolvedTarget)];
+        for (const guard of checks) {
+          if (guard.decision === 'deny') {
+            result = guard;
+            break;
+          }
+          if (guard.decision === 'ask' && result.decision === 'allow') result = guard;
         }
-        if (guard.decision === 'ask' && result.decision === 'allow') result = guard;
+        if (result.decision === 'deny') break;
       }
+      if (result.decision === 'deny') break;
     }
   }
 }

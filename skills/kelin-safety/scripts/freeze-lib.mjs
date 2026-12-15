@@ -15,9 +15,16 @@ export const readFreeze = (projectDir) => {
   }
 };
 
-export const resolvePath = (projectDir, filePath) => {
+export const resolvePath = (projectDir, filePath, { preserveLeaf = false } = {}) => {
   if (!filePath) return null;
   const absolute = path.isAbsolute(filePath) ? filePath : path.resolve(projectDir, filePath);
+  if (preserveLeaf) {
+    const parent = path.dirname(absolute);
+    const leaf = path.basename(absolute);
+    if (parent === absolute) return absolute;
+    const resolvedParent = resolvePath(projectDir, parent, { preserveLeaf: false });
+    return resolvedParent ? path.join(resolvedParent, leaf) : null;
+  }
   let current = absolute;
   const tail = [];
   while (!existsSync(current)) {
@@ -33,12 +40,12 @@ export const resolvePath = (projectDir, filePath) => {
   }
 };
 
-export const decidePath = (projectDir, filePath) => {
+export const decidePath = (projectDir, filePath, opts = {}) => {
   const freeze = readFreeze(projectDir);
   if (!freeze) return { decision: 'allow', reason: '' };
   if (freeze.broken) return { decision: 'deny', reason: 'freeze is active but unreadable; fix or clear .kelin/freeze.json' };
   if (!filePath) return { decision: 'deny', reason: 'freeze is active but the target path cannot be determined' };
-  const resolved = resolvePath(projectDir, filePath);
+  const resolved = resolvePath(projectDir, filePath, opts);
   if (!resolved) return { decision: 'deny', reason: 'freeze is active but the target path cannot be resolved' };
   const roots = freeze.roots.map((root) => resolvePath(projectDir, root)).filter(Boolean);
   if (!roots.length) return { decision: 'deny', reason: 'freeze is active but no root can be resolved' };
