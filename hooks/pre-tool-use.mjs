@@ -146,10 +146,27 @@ const extractPatchTargets = (patchText) => {
   const targets = [];
   if (typeof patchText !== 'string' || !patchText) return targets;
   for (const line of patchText.split(/\r?\n/)) {
-    const match = /^\*\*\*\s+(?:Update File|Add File|Delete File|Move to):\s*(.+)$/.exec(line);
+    const moveMatch = /^\*\*\*\s*Move\s+File:\s*(.+?)\s*->\s*(.+)$/.exec(line);
+    if (moveMatch) {
+      if (moveMatch[1].trim()) targets.push(moveMatch[1].trim());
+      if (moveMatch[2].trim()) targets.push(moveMatch[2].trim());
+      continue;
+    }
+    const match = /^\*\*\*\s*(?:Update\s+File|Add\s+File|Delete\s+File|Move\s+to):\s*(.+)$/.exec(line);
     if (match && match[1].trim()) targets.push(match[1].trim());
   }
   return targets;
+};
+
+const findFreezeRootForTarget = (targetPath) => {
+  if (!targetPath) return '';
+  let cur = path.resolve(targetPath);
+  while (true) {
+    if (existsSync(freezeFile(cur))) return cur;
+    const parent = path.dirname(cur);
+    if (parent === cur) return '';
+    cur = parent;
+  }
 };
 
 const SHELL_TOOLS = new Set(['Bash', 'run_command', 'terminal']);
@@ -180,15 +197,22 @@ if (SHELL_TOOLS.has(tool)) {
   result = decide(command);
   const execDir = resolveExecDir();
   const freezeRoot = pickFreezeRoot(execDir);
-  if (result.decision !== 'deny' && freezeRoot) {
-    const base = execDir || freezeRoot;
+  if (result.decision !== 'deny') {
+    const base = execDir || freezeRoot || process.cwd();
     for (const target of resolveRedirectTargets(command, base, homedir())) {
-      const guard = decidePath(freezeRoot, target);
-      if (guard.decision === 'deny') {
-        result = guard;
-        break;
+      const checkRoots = [];
+      if (freezeRoot) checkRoots.push(freezeRoot);
+      const targetRoot = findFreezeRootForTarget(target);
+      if (targetRoot && targetRoot !== freezeRoot) checkRoots.push(targetRoot);
+      for (const rootCandidate of checkRoots) {
+        const guard = decidePath(rootCandidate, target);
+        if (guard.decision === 'deny') {
+          result = guard;
+          break;
+        }
+        if (guard.decision === 'ask' && result.decision === 'allow') result = guard;
       }
-      if (guard.decision === 'ask' && result.decision === 'allow') result = guard;
+      if (result.decision === 'deny') break;
     }
   }
 } else if (WRITE_TOOLS.has(tool)) {

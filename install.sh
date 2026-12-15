@@ -468,9 +468,10 @@ for d in "$SRC"/kelin-*/; do ALL_DIRS+=("$(basename "$d")"); done
 SELECTED=()
 if [[ -n "$SUBSET" ]]; then
   RESOLVED=$(python3 - "$SRC" "$SUBSET" <<'PY' || exit 2
-import pathlib, sys
-src = pathlib.Path(sys.argv[1])
+import pathlib, re, sys
+src = pathlib.Path(sys.argv[1]).resolve()
 wanted = [item.strip() for item in sys.argv[2].split(",") if item.strip()]
+valid_slug = re.compile(r"^kelin-[a-z0-9-]+$")
 deps = {
     "kelin-mode": ["kelin-agents", "kelin-audit", "kelin-ci", "kelin-map", "kelin-plan", "kelin-review", "kelin-ship", "kelin-verify", "kelin-verify-app", "kelin-verify-stack"],
     "kelin-verify": ["kelin-review", "kelin-verify-stack"],
@@ -486,12 +487,16 @@ while queue:
     name = queue.pop(0)
     if name in seen:
         continue
-    if not (src / name).is_dir():
+    if not valid_slug.fullmatch(name):
+        sys.stderr.write(f"非法 skill 名称（必须匹配 kelin-[a-z0-9-]+）: {name}\n")
+        sys.exit(2)
+    cand = src / name
+    if cand.is_symlink() or not cand.is_dir() or cand.resolve().parent != src or not (cand / "SKILL.md").is_file():
         sys.stderr.write(f"subset 里没有这个 skill: {name}\n")
         sys.exit(2)
     seen.append(name)
     for dep in deps.get(name, []):
-        if dep not in seen and (src / dep).is_dir():
+        if dep not in seen and valid_slug.fullmatch(dep) and (src / dep / "SKILL.md").is_file():
             queue.append(dep)
 print(" ".join(seen))
 PY
@@ -521,6 +526,10 @@ if [[ -f "$DEST/$MANIFEST_NAME" ]]; then
 fi
 INSTALLED=()
 for name in "${SELECTED[@]}"; do
+  if [[ ! "$name" =~ ^kelin-[a-z0-9-]+$ ]]; then
+    echo "拒绝安装非法 skill 名称: ${name}" >&2
+    exit 2
+  fi
   dst="$DEST/$name"
   if [[ -e "$dst" || -L "$dst" ]] && ! printf '%s\n' "$OWNED" | grep -qx "$name"; then
     echo "跳过 ${name}：目标已存在且不在本安装器清单里（不覆盖他人内容）"

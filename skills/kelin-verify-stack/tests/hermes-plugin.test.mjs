@@ -117,7 +117,27 @@ test('pre-tool-use.mjs --host hermes enforces safety modes and freeze for termin
     );
     assert.equal(
       runPtu(
+        {
+          tool_name: 'patch',
+          tool_input: {
+            patch: `*** Begin Patch\n*** Add File: ${path.join(dir, 'src', 'new.js')}\n*** Move File: ${path.join(dir, 'src', 'a.js')} -> ${path.join(dir, 'docs', 'moved.js')}\n*** End Patch`,
+          },
+          cwd: dir,
+        },
+        'strict',
+      ).decision,
+      'deny',
+    );
+    assert.equal(
+      runPtu(
         { tool_name: 'terminal', tool_input: { command: 'echo x > ../docs/escape.txt', workdir: path.join(dir, 'src') }, cwd: dir },
+        'strict',
+      ).decision,
+      'deny',
+    );
+    assert.equal(
+      runPtu(
+        { tool_name: 'terminal', tool_input: { command: `echo x > ${path.join(dir, 'docs', 'from-outside.txt')}`, workdir: tmpdir() }, cwd: tmpdir() },
         'strict',
       ).decision,
       'deny',
@@ -272,6 +292,23 @@ assert frz_multi and frz_multi["action"] == "block", frz_multi
 coexist_patch = f"*** Begin Patch\\n*** Update File: {ws / 'docs/note.md'}\\n*** End Patch"
 frz_coexist = pre_tool(tool_name="patch", args={"path": str(ws / "src/app.js"), "patch": coexist_patch})
 assert frz_coexist and frz_coexist["action"] == "block", frz_coexist
+# Hermes Move File: src -> dst (both source and destination checked)
+move_patch = f"*** Begin Patch\\n*** Add File: {ws / 'src/ok.js'}\\n*** Move File: {ws / 'src/app.js'} -> {ws / 'docs/escaped.js'}\\n*** End Patch"
+frz_move = pre_tool(tool_name="patch", args={"patch": move_patch})
+assert frz_move and frz_move["action"] == "block", frz_move
+# Redirect from outside frozen repo into frozen repo must block
+frz_from_outside = pre_tool(tool_name="terminal", args={"command": f"echo x > {ws / 'docs/from-outside.md'}", "workdir": str(plain)})
+assert frz_from_outside and frz_from_outside["action"] == "block", frz_from_outside
+# Relative path resolves against TERMINAL_CWD (active task cwd), not process cwd
+old_cwd = os.getcwd()
+os.chdir(str(plain))
+os.environ["TERMINAL_CWD"] = str(ws)
+try:
+    frz_rel_task = pre_tool(tool_name="write_file", args={"path": "docs/note.md"})
+    assert frz_rel_task and frz_rel_task["action"] == "block", frz_rel_task
+finally:
+    os.environ.pop("TERMINAL_CWD", None)
+    os.chdir(old_cwd)
 # Corrupt non-UTF-8 safety.mode fails closed to strict
 saved_safety = os.environ.pop("KELIN_SAFETY", None)
 bad_mode_file = pathlib.Path.home() / ".kelin" / "safety.mode"
@@ -312,16 +349,36 @@ chk_spec_stale = json.loads(ctx.tools["kelin_verify"]["handler"]({"root": str(ws
 assert not chk_spec_stale["ok"] and chk_spec_stale["status"] == "STALE", chk_spec_stale
 nudge_spec = pre_verify(attempt=0, changed_paths=[str(ws / "src/app.js")])
 assert nudge_spec and nudge_spec["action"] == "continue" and "STALE" in nudge_spec["message"], nudge_spec
-# Re-verify then edit code -> STALE -> pre_verify nudges again!
+# Re-verify then test custom specPath binding & missing spec invalidation
 ver2 = json.loads(ctx.tools["kelin_verify"]["handler"]({"root": str(ws)}))
-assert ver2["ok"] and ver2["verdict"] == "VERIFIED", ver2
+assert ver2["ok"] and ver2["verdict"] == "VERIFIED" and ver2.get("specPath") == ".kelin/verify.json", ver2
+# Removing default verify.json invalidates receipt (never CURRENT)
+saved_verify_spec = (ws / ".kelin" / "verify.json").read_text(encoding="utf-8")
+(ws / ".kelin" / "verify.json").unlink()
+chk_missing_spec = json.loads(ctx.tools["kelin_verify"]["handler"]({"root": str(ws), "action": "check"}))
+assert not chk_missing_spec["ok"] and chk_missing_spec["status"] == "STALE", chk_missing_spec
+# Custom specPath stays bound even when a different .kelin/verify.json exists, and detects custom spec edits
+custom_spec = ws / "custom-verify.json"
+custom_spec.write_text(json.dumps({"checks": [{"id": "c1", "cmd": "node -e \\"process.exit(0)\\""}]}), encoding="utf-8")
+(ws / ".kelin" / "verify.json").write_text(saved_verify_spec, encoding="utf-8")
+ver_custom = json.loads(ctx.tools["kelin_verify"]["handler"]({"root": str(ws), "spec_path": "custom-verify.json"}))
+assert ver_custom["ok"] and ver_custom.get("specPath") == "custom-verify.json", ver_custom
+chk_custom_cur = json.loads(ctx.tools["kelin_verify"]["handler"]({"root": str(ws), "action": "check"}))
+assert chk_custom_cur["ok"] and chk_custom_cur["status"] == "CURRENT", chk_custom_cur
+custom_spec.write_text(json.dumps({"checks": [{"id": "c1", "cmd": "node -e \\"process.exit(0)\\""}, {"id": "c2", "cmd": "node -e \\"process.exit(0)\\""}]}), encoding="utf-8")
+chk_custom_stale = json.loads(ctx.tools["kelin_verify"]["handler"]({"root": str(ws), "action": "check"}))
+assert not chk_custom_stale["ok"] and chk_custom_stale["status"] == "STALE", chk_custom_stale
+custom_spec.unlink()
+# Re-verify default spec, then edit code -> STALE -> pre_verify nudges again!
+ver3 = json.loads(ctx.tools["kelin_verify"]["handler"]({"root": str(ws)}))
+assert ver3["ok"] and ver3["verdict"] == "VERIFIED", ver3
 (ws / "src" / "app.js").write_text("export const x = 3;\\n", encoding="utf-8")
 chk_stale = json.loads(ctx.tools["kelin_verify"]["handler"]({"root": str(ws), "action": "check"}))
 assert not chk_stale["ok"] and chk_stale["status"] == "STALE", chk_stale
 nudge2 = pre_verify(attempt=0, changed_paths=[str(ws / "src/app.js")])
 assert nudge2 and nudge2["action"] == "continue" and "STALE" in nudge2["message"], nudge2
 
-# 5. kelin_gate preflight, gate_scan & review_check (default + custom review_file)
+# 5. kelin_gate preflight, gate_scan & review_check (default, custom review_file, and symlink review.json refusal)
 pf = json.loads(ctx.tools["kelin_gate"]["handler"]({"action": "preflight", "root": str(ws)}))
 assert pf["ok"], pf
 gs = json.loads(ctx.tools["kelin_gate"]["handler"]({"action": "gate_scan", "root": str(ws)}))
@@ -335,6 +392,39 @@ custom_rev = ws / "docs" / "custom-review.md"
 custom_rev.write_text("---\\nverdict: clean\\n---\\n# 结论\\nP0: 0 / P1: 0\\n", encoding="utf-8")
 rc_custom = json.loads(ctx.tools["kelin_gate"]["handler"]({"action": "review_check", "root": str(ws), "review_file": "docs/custom-review.md", "write_stamp": True}))
 assert rc_custom["ok"] and rc_custom["status"] == "CURRENT" and rc_custom.get("reportFile") == "docs/custom-review.md", rc_custom
+# Symlink .kelin/review.json must be refused without overwriting target
+outside_rev = ws.parent / "outside-review.json"
+outside_rev.write_text("KEEP_REVIEW", encoding="utf-8")
+rev_stamp = ws / ".kelin" / "review.json"
+rev_stamp.unlink()
+rev_stamp.symlink_to(outside_rev)
+rc_sym = json.loads(ctx.tools["kelin_gate"]["handler"]({"action": "review_check", "root": str(ws), "write_stamp": True}))
+assert not rc_sym["ok"] and "符号链接" in str(rc_sym.get("error", "")), rc_sym
+assert outside_rev.read_text(encoding="utf-8") == "KEEP_REVIEW"
+rev_stamp.unlink()
+
+# 5b. Verify dynamic timeout calculation and SIGTERM cleanup on run_node_script timeout
+tools_mod = mod._load_sibling("ks_tools_check", "kelin_tools.py")
+rt_mod = mod._load_sibling("ks_rt_check", "kelin_runtime.py")
+long_spec = ws / ".kelin" / "long-spec.json"
+long_spec.write_text(json.dumps({"checks": [{"id": "a", "cmd": "true", "timeoutMs": 200000}, {"id": "b", "cmd": "true", "timeoutMs": 200000}]}), encoding="utf-8")
+assert tools_mod._compute_verify_timeout_s(long_spec) >= 430
+long_spec.unlink()
+pid_file = ws / ".kelin" / "child.pid"
+slow_spec = ws / ".kelin" / "slow-spec.json"
+slow_spec.write_text(json.dumps({"checks": [{"id": "s", "cmd": f"sleep 30 & echo $! > {pid_file}; wait"}]}), encoding="utf-8")
+t_res = rt_mod.run_node_script("skills/kelin-verify/scripts/run-acceptance.mjs", [str(slow_spec), "--root", str(ws), "--json"], cwd=ws, timeout=1)
+assert not t_res["ok"] and "timed out" in str(t_res.get("error", "")), t_res
+if pid_file.is_file():
+    child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+    alive = True
+    try:
+        os.kill(child_pid, 0)
+    except ProcessLookupError:
+        alive = False
+    assert not alive, f"child process {child_pid} leaked after timeout"
+    pid_file.unlink()
+slow_spec.unlink()
 
 # 6. /kelin slash command
 cmd = ctx.commands["kelin"]
@@ -413,9 +503,20 @@ test('Hermes installer enforces dry-run, atomic upgrade/uninstall, ownership, sy
     });
     assert.notEqual(uninstFail.status, 0);
     assert.ok(!existsSync(pluginDir));
+    // Unowned .kelin-hermes-uninstall-* backup directory must never be swept
+    const unownedBackup = path.join(hermesHome, 'plugins', '.kelin-hermes-uninstall-user-backup');
+    await mkdir(unownedBackup, { recursive: true });
+    await writeFile(path.join(unownedBackup, 'keep.txt'), 'mine\n');
     const ins3 = spawnSync('bash', [installer, '--host', 'hermes', '--scope', 'user'], { encoding: 'utf8', env });
     assert.equal(ins3.status, 0, ins3.stderr);
     assert.ok(existsSync(pluginDir));
+    assert.ok(existsSync(path.join(unownedBackup, 'keep.txt')), 'installer must not delete unowned .kelin-hermes-uninstall-* directory');
+    await rm(unownedBackup, { recursive: true, force: true });
+
+    // Subset rejects path traversal like ../docs
+    const badSubset = spawnSync('bash', [installer, '--host', 'hermes', '--scope', 'user', '--subset', '../docs'], { encoding: 'utf8', env });
+    assert.equal(badSubset.status, 2);
+    assert.ok(!existsSync(path.join(hermesHome, 'docs')));
 
     // Clean uninstall
     const uninst = spawnSync('bash', [installer, '--host', 'hermes', '--scope', 'user', '--uninstall'], { encoding: 'utf8', env });

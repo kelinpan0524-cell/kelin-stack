@@ -136,23 +136,32 @@ def run_node_script(
     if extra_env:
         env.update(extra_env)
 
+    proc = None
     try:
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             [node_bin, str(script_path), *argv],
             cwd=str(cwd) if cwd else None,
-            input=stdin_text,
-            capture_output=True,
+            stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=timeout,
             env=env,
         )
+        stdout, stderr = proc.communicate(input=stdin_text, timeout=timeout)
     except subprocess.TimeoutExpired:
+        if proc is not None:
+            proc.terminate()
+            try:
+                proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
         return {"ok": False, "exit_code": -1, "error": f"script timed out after {timeout}s: {rel_script}", "stdout": "", "stderr": "", "data": None}
     except OSError as exc:
         return {"ok": False, "exit_code": -1, "error": f"failed to run {rel_script}: {exc}", "stdout": "", "stderr": "", "data": None}
 
     parsed: Any = None
-    stdout = proc.stdout or ""
+    stdout = stdout or ""
     if stdout.strip():
         try:
             parsed = json.loads(stdout)
@@ -162,7 +171,7 @@ def run_node_script(
         "ok": proc.returncode == 0,
         "exit_code": proc.returncode,
         "stdout": stdout,
-        "stderr": proc.stderr or "",
+        "stderr": stderr or "",
         "data": parsed,
     }
 
@@ -232,24 +241,40 @@ def check_acceptance_freshness(root: Path) -> dict[str, Any]:
     if receipt.get("worktreeMutated") is True:
         return {"ok": False, "status": "MUTATED", "reason": "验收执行期间工作树发生了变更", "receipt": receipt}
 
-    for parts in ((".kelin", "verify.json"), ("verify.json",)):
-        spec_path, spec_err = assert_safe_subpath(root, *parts)
+    spec_path: Path | None = None
+    recorded_spec = receipt.get("specPath")
+    if isinstance(recorded_spec, str) and recorded_spec.strip():
+        rel_parts = tuple(p for p in Path(recorded_spec.strip()).parts if p not in ("", "."))
+        if not rel_parts or Path(recorded_spec.strip()).is_absolute():
+            return {"ok": False, "status": "UNSAFE", "reason": f"非法 specPath: {recorded_spec!r}"}
+        spec_path, spec_err = assert_safe_subpath(root, *rel_parts)
         if spec_err:
             return {"ok": False, "status": "UNSAFE", "reason": spec_err}
-        if spec_path is not None and spec_path.is_file():
-            try:
-                spec_hash = hashlib.sha256(spec_path.read_bytes()).hexdigest()
-            except OSError as exc:
-                return {"ok": False, "status": "ERROR", "reason": f"无法读取 verify.json: {exc}"}
-            if receipt.get("specHash") != spec_hash:
-                return {
-                    "ok": False,
-                    "status": "STALE",
-                    "reason": "verify.json 已变更，工作树验收回执已失效",
-                    "expectedSpecHash": receipt.get("specHash"),
-                    "currentSpecHash": spec_hash,
-                }
-            break
+        if spec_path is None or not spec_path.is_file():
+            return {"ok": False, "status": "STALE", "reason": f"验收清单已缺失（{recorded_spec}），原回执失效"}
+    else:
+        for parts in ((".kelin", "verify.json"), ("verify.json",)):
+            candidate, spec_err = assert_safe_subpath(root, *parts)
+            if spec_err:
+                return {"ok": False, "status": "UNSAFE", "reason": spec_err}
+            if candidate is not None and candidate.is_file():
+                spec_path = candidate
+                break
+        if spec_path is None:
+            return {"ok": False, "status": "STALE", "reason": "未找到 verify.json 验收清单，无法核对 specHash"}
+
+    try:
+        spec_hash = hashlib.sha256(spec_path.read_bytes()).hexdigest()
+    except OSError as exc:
+        return {"ok": False, "status": "ERROR", "reason": f"无法读取验收清单: {exc}"}
+    if not receipt.get("specHash") or receipt.get("specHash") != spec_hash:
+        return {
+            "ok": False,
+            "status": "STALE",
+            "reason": "verify.json 已变更，工作树验收回执已失效",
+            "expectedSpecHash": receipt.get("specHash"),
+            "currentSpecHash": spec_hash,
+        }
 
     fp = compute_fingerprint(root)
     if not fp.get("ok"):

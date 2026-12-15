@@ -161,17 +161,33 @@ def atomic_exchange(src_path, dst_path):
         err = ctypes.get_errno()
         raise OSError(err, os.strerror(err))
 
+def is_owned_trash(entry):
+    if entry.is_symlink() or not entry.is_dir():
+        return False
+    mf = entry / mf_name
+    if not os.path.lexists(mf) or mf.is_symlink() or not mf.is_file():
+        return False
+    try:
+        data = json.loads(mf.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    return isinstance(data, dict) and data.get("mode") == "hermes-plugin"
+
 def sweep_stale_trash():
     if not root.is_dir():
         return
     for entry in root.iterdir():
-        if entry.name.startswith(".kelin-hermes-uninstall-") and not entry.is_symlink() and entry.is_dir():
+        if not entry.name.startswith(".kelin-hermes-uninstall-"):
+            continue
+        if is_owned_trash(entry):
             shutil.rmtree(entry, ignore_errors=True)
+        else:
+            sys.stderr.write(f"跳过清理非安装器归属目录: {entry}\\n")
 
 lock_fd = open_lock(lock_path)
 try:
-    sweep_stale_trash()
     existed = verify_existing()
+    sweep_stale_trash()
     if action == "uninstall":
         if not existed:
             sys.exit(3)

@@ -111,6 +111,26 @@ def _atomic_write_json(target: Path, text: str) -> str | None:
         return f"写入失败: {exc}"
 
 
+def _compute_verify_timeout_s(spec_path: Path) -> int:
+    """Derive outer timeout from spec checks so run-acceptance.mjs manages per-check timeouts cleanly."""
+    try:
+        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+        checks = spec.get("checks") if isinstance(spec, dict) else None
+        if isinstance(checks, list) and checks:
+            total_ms = 0
+            for item in checks:
+                if not isinstance(item, dict) or item.get("skipped") is True:
+                    continue
+                raw_ms = item.get("timeoutMs")
+                ms = int(raw_ms) if isinstance(raw_ms, (int, float)) and raw_ms > 0 else 300_000
+                total_ms += ms
+            if total_ms > 0:
+                return min(max(int((total_ms + 30_000) / 1000), 60), 3600)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError):
+        return 360
+    return 360
+
+
 def _handle_verify(args: dict[str, Any]) -> str:
     action = str(args.get("action") or "run").strip()
     root, err = rt.validate_dir(args.get("root"))
@@ -141,16 +161,18 @@ def _handle_verify(args: dict[str, Any]) -> str:
         if spec_path is None:
             return _dump({"ok": False, "error": "未找到 .kelin/verify.json 或 verify.json，请先声明验收命令清单"})
 
+    spec_rel = spec_path.resolve().relative_to(root.resolve()).as_posix()
     res = rt.run_node_script(
         "skills/kelin-verify/scripts/run-acceptance.mjs",
         [str(spec_path), "--root", str(root), "--json"],
         cwd=root,
-        timeout=360,
+        timeout=_compute_verify_timeout_s(spec_path),
     )
     data = res.get("data")
     if not isinstance(data, dict):
         return _format_node_result(res, "run")
 
+    data["specPath"] = spec_rel
     write_receipt = args.get("write_receipt", True) is not False
     if write_receipt:
         acc_path, safe_err = rt.assert_safe_subpath(root, ".kelin", "acceptance.json")
@@ -195,6 +217,9 @@ def _handle_gate(args: dict[str, Any]) -> str:
                 return _dump({"ok": False, "error": f"review_file 越出项目目录: {raw_review}"})
             argv.extend(["--review", str(rev_abs)])
         if args.get("write_stamp") is True:
+            _, stamp_err = rt.assert_safe_subpath(root, ".kelin", "review.json")
+            if stamp_err:
+                return _dump({"ok": False, "error": stamp_err})
             argv.append("--write")
         res = rt.run_node_script("skills/kelin-review/scripts/review-check.mjs", argv, cwd=root, timeout=60)
     elif action == "preflight":

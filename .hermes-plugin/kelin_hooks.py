@@ -20,7 +20,36 @@ GUARDED_TOOLS = frozenset({"terminal", "write_file", "patch"})
 VERIFY_ACTIVE_MODES = frozenset({"light", "feature", "fix", "legacy"})
 VERIFY_ACTIVE_PHASES = frozenset({"build", "verify", "refine"})
 READONLY_MODES = frozenset({"audit", "investigate"})
-PATCH_TARGET_RE = re.compile(r"^(\*\*\*\s+(?:Update File|Add File|Delete File|Move to):\s*)(.+)$")
+PATCH_MOVE_RE = re.compile(r"^(\*\*\*\s*Move\s+File:\s*)(.+?)(\s*->\s*)(.+)$")
+PATCH_TARGET_RE = re.compile(r"^(\*\*\*\s*(?:Update\s+File|Add\s+File|Delete\s+File|Move\s+to):\s*)(.+)$")
+
+
+def _resolve_task_cwd(task_id: str = "") -> Path:
+    """Resolve the active task/session working directory (matching Hermes file_tools_paths precedence)."""
+    tid = (task_id or "").strip() or "default"
+    try:
+        from tools.terminal_tool import get_session_cwd, resolve_task_overrides
+
+        recorded = get_session_cwd(tid)
+        if isinstance(recorded, str) and recorded.strip():
+            p = Path(recorded.strip()).expanduser()
+            if p.is_absolute():
+                return Path(os.path.abspath(str(p)))
+        overrides = resolve_task_overrides(tid)
+        if isinstance(overrides, dict):
+            ov_cwd = overrides.get("cwd")
+            if isinstance(ov_cwd, str) and ov_cwd.strip():
+                p = Path(ov_cwd.strip()).expanduser()
+                if p.is_absolute():
+                    return Path(os.path.abspath(str(p)))
+    except Exception:
+        recorded = None
+    env_cwd = (os.environ.get("TERMINAL_CWD") or "").strip()
+    if env_cwd:
+        p = Path(env_cwd).expanduser()
+        if p.is_absolute():
+            return Path(os.path.abspath(str(p)))
+    return Path(os.path.abspath(str(Path.cwd())))
 
 
 def _to_abs_lexical(raw: str, base_cwd: Path) -> Path:
@@ -30,10 +59,10 @@ def _to_abs_lexical(raw: str, base_cwd: Path) -> Path:
     return Path(os.path.abspath(str(p)))
 
 
-def _prepare_hook_checks(tool_name: str, args: dict[str, Any]) -> list[tuple[dict[str, Any], str]]:
+def _prepare_hook_checks(tool_name: str, args: dict[str, Any], task_id: str = "") -> list[tuple[dict[str, Any], str]]:
     """Build normalized (tool_input, hook_cwd) check pairs across every affected target root."""
     normalized = dict(args)
-    base_cwd = Path(os.path.abspath(str(Path.cwd())))
+    base_cwd = _resolve_task_cwd(task_id)
     if tool_name == "terminal":
         raw_wd = args.get("workdir") or args.get("cwd")
         exec_dir = _to_abs_lexical(raw_wd, base_cwd) if isinstance(raw_wd, str) and raw_wd.strip() else base_cwd
@@ -51,6 +80,14 @@ def _prepare_hook_checks(tool_name: str, args: dict[str, Any]) -> list[tuple[dic
     if isinstance(args.get("patch"), str) and args["patch"].strip():
         rewritten: list[str] = []
         for line in args["patch"].splitlines():
+            move_match = PATCH_MOVE_RE.match(line)
+            if move_match and move_match.group(2).strip() and move_match.group(4).strip():
+                src_p = _to_abs_lexical(move_match.group(2), base_cwd)
+                dst_p = _to_abs_lexical(move_match.group(4), base_cwd)
+                targets.append(src_p)
+                targets.append(dst_p)
+                rewritten.append(f"{move_match.group(1)}{src_p}{move_match.group(3)}{dst_p}")
+                continue
             match = PATCH_TARGET_RE.match(line)
             if match and match.group(2).strip():
                 p = _to_abs_lexical(match.group(2), base_cwd)
@@ -75,14 +112,14 @@ def _prepare_hook_checks(tool_name: str, args: dict[str, Any]) -> list[tuple[dic
     return [(normalized, cwd_str) for cwd_str in cwds]
 
 
-def on_pre_tool_call(tool_name: str = "", args: Any = None, **_: Any) -> dict[str, str] | None:
+def on_pre_tool_call(tool_name: str = "", args: Any = None, task_id: str = "", **_: Any) -> dict[str, str] | None:
     """Run kelin-safety before terminal/write_file/patch when safety mode is active."""
     mode = rt.read_safety_mode()
     if mode == "off" or tool_name not in GUARDED_TOOLS:
         return None
     tool_args = args if isinstance(args, dict) else {}
     first_approve: dict[str, str] | None = None
-    for normalized_args, hook_cwd in _prepare_hook_checks(tool_name, tool_args):
+    for normalized_args, hook_cwd in _prepare_hook_checks(tool_name, tool_args, task_id=task_id):
         payload = {
             "hook_event_name": "PreToolUse",
             "tool_name": tool_name,
@@ -144,6 +181,7 @@ def _repo_requires_verify(repo: Path) -> bool:
 
 def on_pre_verify(
     *,
+    session_id: str = "",
     attempt: int = 0,
     changed_paths: list[str] | None = None,
     **_: Any,
@@ -151,12 +189,13 @@ def on_pre_verify(
     """Nudge once when code in a kelin-managed repo was edited without a fresh VERIFIED receipt."""
     if attempt >= 1 or not changed_paths:
         return None
+    base_cwd = _resolve_task_cwd(session_id)
     repos: list[Path] = []
     seen: set[Path] = set()
     for raw in changed_paths:
         if not isinstance(raw, str) or not raw.strip():
             continue
-        target = _to_abs_lexical(raw, Path.cwd())
+        target = _to_abs_lexical(raw, base_cwd)
         repo = rt.find_git_root(target)
         if repo is None or _is_runtime_kelin_path(repo, target):
             continue
