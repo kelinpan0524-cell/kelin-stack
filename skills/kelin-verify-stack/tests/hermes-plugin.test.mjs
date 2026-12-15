@@ -193,6 +193,28 @@ test('pre-tool-use.mjs --host hermes enforces safety modes and freeze for termin
         ).decision,
         'deny',
       );
+      // Command substitution $(cd /repo && ... 2> docs/test.log) started from outside must deny
+      assert.equal(
+        runPtu(
+          { tool_name: 'terminal', tool_input: { command: `output=$(cd "${dir}" && echo err 2> docs/test.log)`, workdir: outsideSymDir }, cwd: outsideSymDir },
+          'strict',
+        ).decision,
+        'deny',
+      );
+      assert.equal(
+        runPtu(
+          { tool_name: 'terminal', tool_input: { command: `output=$(cd "${dirParent}" && cd "${dirBase}" && echo err > docs/test2.log)`, workdir: outsideSymDir }, cwd: outsideSymDir },
+          'strict',
+        ).decision,
+        'deny',
+      );
+      assert.equal(
+        runPtu(
+          { tool_name: 'terminal', tool_input: { command: `output=$(cd "${outsideSymDir}" && echo ok > ok-sub.log)`, workdir: outsideSymDir }, cwd: outsideSymDir },
+          'strict',
+        ).decision,
+        'allow',
+      );
       // Deleting a leaf symlink (pointing outside) via an outside dir symlink to frozen docs/ must still hit freeze root and deny
       const outsideTargetFile = path.join(outsideSymDir, 'target-outside.md');
       await writeFile(outsideTargetFile, 'outside\n');

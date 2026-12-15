@@ -429,8 +429,79 @@ const extractDirChangeArg = (segment) => {
   return { cmd, dynamic: false, arg: '' };
 };
 
-// Track sequential literal cd/pushd/popd only to discover extra freeze roots (never to relax fail-closed decisions).
-export const discoverRedirectFreezeHints = (command, initialDir, home = homedir()) => {
+const extractCommandSubstitutions = (segment) => {
+  const bodies = [];
+  let quote = '';
+  for (let i = 0; i < segment.length; i += 1) {
+    const ch = segment[i];
+    if (quote === "'") {
+      if (ch === "'") quote = '';
+      continue;
+    }
+    if (ch === '\\' && i + 1 < segment.length) {
+      i += 1;
+      continue;
+    }
+    if (ch === "'" && !quote) {
+      quote = "'";
+      continue;
+    }
+    if (ch === '"') {
+      quote = quote === '"' ? '' : '"';
+      continue;
+    }
+    if (ch === '$' && segment[i + 1] === '(') {
+      let depth = 1;
+      let innerQuote = '';
+      let j = i + 2;
+      for (; j < segment.length && depth > 0; j += 1) {
+        const c = segment[j];
+        if (innerQuote === "'") {
+          if (c === "'") innerQuote = '';
+          continue;
+        }
+        if (c === '\\' && j + 1 < segment.length) {
+          j += 1;
+          continue;
+        }
+        if (c === "'" && !innerQuote) {
+          innerQuote = "'";
+          continue;
+        }
+        if (c === '"') {
+          innerQuote = innerQuote === '"' ? '' : '"';
+          continue;
+        }
+        if (!innerQuote && c === '(') depth += 1;
+        else if (!innerQuote && c === ')') depth -= 1;
+      }
+      if (depth === 0) {
+        bodies.push(segment.slice(i + 2, j - 1));
+        i = j - 1;
+      }
+      continue;
+    }
+    if (ch === '`') {
+      let j = i + 1;
+      for (; j < segment.length; j += 1) {
+        if (segment[j] === '\\' && j + 1 < segment.length) {
+          j += 1;
+          continue;
+        }
+        if (segment[j] === '`') break;
+      }
+      if (j < segment.length && segment[j] === '`') {
+        bodies.push(segment.slice(i + 1, j));
+        i = j;
+      }
+    }
+  }
+  return bodies;
+};
+
+// Track sequential literal cd/pushd/popd (including inside $(...) and backticks) only to discover extra freeze roots.
+export const discoverRedirectFreezeHints = (command, initialDir, home = homedir(), depth = 0) => {
+  if (depth > 4) return { enteredDirs: [], candidateTargets: [] };
   const cleaned = preprocessShell(command);
   const enteredDirs = [];
   const candidateTargets = [];
@@ -447,6 +518,11 @@ export const discoverRedirectFreezeHints = (command, initialDir, home = homedir(
       curDir = snap ? snap.curDir : null;
       pushdStack = snap ? snap.pushdStack : [];
       continue;
+    }
+    for (const subBody of extractCommandSubstitutions(segment)) {
+      const nested = discoverRedirectFreezeHints(subBody, curDir || initialDir || '', home, depth + 1);
+      enteredDirs.push(...nested.enteredDirs);
+      candidateTargets.push(...nested.candidateTargets);
     }
     const rawTargets = extractRedirectsFromSegment(segment);
     const embeddedDir = /(?:\$\(|`).*\b(?:cd|pushd|popd)\b/.test(segment);
