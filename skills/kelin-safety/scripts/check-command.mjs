@@ -405,6 +405,74 @@ export const redirectTargets = (command) => {
   return targets;
 };
 
+const extractDirChangeArg = (segment) => {
+  const match = /^\s*(?:env\s+(?:[A-Za-z_][A-Za-z0-9_]*=[^\s]+\s+)*)?(cd|pushd|popd)(?:\s+(.*))?$/.exec(segment.trim());
+  if (!match) return null;
+  const cmd = match[1];
+  const rest = (match[2] || '').trim();
+  if (cmd === 'popd') return { cmd, arg: '' };
+  if (!rest) return { cmd, arg: '' };
+  let pos = 0;
+  let endOpts = false;
+  while (pos < rest.length) {
+    const word = readShellWord(rest, pos);
+    pos = word.end;
+    if (!word.value) break;
+    if (!endOpts && word.value === '--') {
+      endOpts = true;
+      continue;
+    }
+    if (!endOpts && /^-[LP]+$/.test(word.value)) continue;
+    if (word.dynamic || word.value === '-') return { cmd, dynamic: true, arg: '' };
+    return { cmd, dynamic: false, arg: word.value };
+  }
+  return { cmd, dynamic: false, arg: '' };
+};
+
+// Track sequential literal cd/pushd/popd only to discover extra freeze roots (never to relax fail-closed decisions).
+export const discoverRedirectFreezeHints = (command, initialDir, home = homedir()) => {
+  const cleaned = preprocessShell(command);
+  const enteredDirs = [];
+  const candidateTargets = [];
+  const subshellStack = [];
+  let pushdStack = [];
+  let curDir = initialDir || '';
+  for (const segment of splitSegments(cleaned)) {
+    if (segment === '(') {
+      subshellStack.push({ curDir, pushdStack: [...pushdStack] });
+      continue;
+    }
+    if (segment === ')') {
+      const snap = subshellStack.pop();
+      curDir = snap ? snap.curDir : null;
+      pushdStack = snap ? snap.pushdStack : [];
+      continue;
+    }
+    const rawTargets = extractRedirectsFromSegment(segment);
+    const embeddedDir = /(?:\$\(|`).*\b(?:cd|pushd|popd)\b/.test(segment);
+    for (const target of rawTargets) {
+      const cand = resolvePathFrom(embeddedDir ? null : curDir, target, home);
+      if (cand) candidateTargets.push(cand);
+    }
+    const dirOp = extractDirChangeArg(segment);
+    if (dirOp) {
+      if (dirOp.cmd === 'popd') {
+        curDir = pushdStack.length ? pushdStack.pop() : null;
+      } else if (dirOp.dynamic) {
+        curDir = null;
+      } else {
+        const nextDir = dirOp.arg ? resolvePathFrom(curDir, dirOp.arg, home) : home;
+        if (dirOp.cmd === 'pushd') pushdStack.push(curDir);
+        curDir = nextDir || null;
+      }
+      if (curDir) enteredDirs.push(curDir);
+    } else if (segmentHasDirChange(segment)) {
+      curDir = null;
+    }
+  }
+  return { enteredDirs: [...new Set(enteredDirs)], candidateTargets: [...new Set(candidateTargets)] };
+};
+
 // Fail-closed under freeze: never predict a cd/pushd/popd target to allow relative writes.
 // Absolute redirects remain allowed if inside the frozen root; relative redirects after cd deny.
 export const resolveRedirectTargets = (command, initialDir, home = homedir()) => {

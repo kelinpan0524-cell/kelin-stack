@@ -176,6 +176,39 @@ test('pre-tool-use.mjs --host hermes enforces safety modes and freeze for termin
         ).decision,
         'deny',
       );
+      // Chained cd into parent then repo, and parent cd + relative redirect into repo/docs
+      const dirParent = path.dirname(dir);
+      const dirBase = path.basename(dir);
+      assert.equal(
+        runPtu(
+          { tool_name: 'terminal', tool_input: { command: `cd "${dirParent}" && cd "${dirBase}" && echo x > docs/chained-cd.txt`, workdir: outsideSymDir }, cwd: outsideSymDir },
+          'strict',
+        ).decision,
+        'deny',
+      );
+      assert.equal(
+        runPtu(
+          { tool_name: 'terminal', tool_input: { command: `cd "${dirParent}" && echo x > "${dirBase}/docs/parent-rel.txt"`, workdir: outsideSymDir }, cwd: outsideSymDir },
+          'strict',
+        ).decision,
+        'deny',
+      );
+      // Deleting a leaf symlink (pointing outside) via an outside dir symlink to frozen docs/ must still hit freeze root and deny
+      const outsideTargetFile = path.join(outsideSymDir, 'target-outside.md');
+      await writeFile(outsideTargetFile, 'outside\n');
+      const docsLeafToOutside = path.join(dir, 'docs', 'leaf-to-outside.md');
+      await symlink(outsideTargetFile, docsLeafToOutside);
+      assert.equal(
+        runPtu(
+          {
+            tool_name: 'patch',
+            tool_input: { patch: `*** Begin Patch\n*** Delete File: ${path.join(outsideLinkToDocs, 'leaf-to-outside.md')}\n*** End Patch` },
+            cwd: outsideSymDir,
+          },
+          'strict',
+        ).decision,
+        'deny',
+      );
       assert.equal(
         runPtu(
           { tool_name: 'terminal', tool_input: { command: `cd "${outsideSymDir}" && echo x > ok-unfrozen.txt`, workdir: outsideSymDir }, cwd: outsideSymDir },
@@ -464,8 +497,8 @@ rev_stamp.unlink()
 tools_mod = mod._load_sibling("ks_tools_check", "kelin_tools.py")
 rt_mod = mod._load_sibling("ks_rt_check", "kelin_runtime.py")
 long_spec = ws / ".kelin" / "long-spec.json"
-long_spec.write_text(json.dumps({"checks": [{"id": "a", "cmd": "true", "timeoutMs": 200000}, {"id": "b", "cmd": "true", "timeoutMs": "600000"}]}), encoding="utf-8")
-assert tools_mod._compute_verify_timeout_s(long_spec) == 830
+long_spec.write_text(json.dumps({"checks": [{"id": "a", "cmd": "true", "timeoutMs": 200000}, {"id": "b", "cmd": "true", "timeoutMs": "5e5"}]}), encoding="utf-8")
+assert tools_mod._compute_verify_timeout_s(long_spec) == 730
 long_spec.unlink()
 pid_file = ws / ".kelin" / "child.pid"
 slow_spec = ws / ".kelin" / "slow-spec.json"

@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { decide, resolveRedirectTargets } from '../skills/kelin-safety/scripts/check-command.mjs';
+import { decide, discoverRedirectFreezeHints, resolveRedirectTargets } from '../skills/kelin-safety/scripts/check-command.mjs';
 import { decidePath, freezeFile, resolvePath } from '../skills/kelin-safety/scripts/freeze-lib.mjs';
 
 const hostIndex = process.argv.indexOf('--host');
@@ -170,31 +170,17 @@ const findFreezeRootsForTarget = (targetPath, baseDir) => {
     if (!start) return;
     let cur = path.resolve(start);
     while (true) {
-      if (existsSync(freezeFile(cur))) {
-        roots.add(cur);
-        break;
-      }
+      if (existsSync(freezeFile(cur))) roots.add(cur);
       const parent = path.dirname(cur);
       if (parent === cur) break;
       cur = parent;
     }
   };
   walk(targetPath);
-  const realTarget = resolvePath(baseDir || process.cwd(), targetPath);
-  if (realTarget) walk(realTarget);
-  return [...roots];
-};
-
-const extractDirChangeRoots = (command, baseDir) => {
-  const roots = new Set();
-  if (typeof command !== 'string' || !command) return [];
-  const dirRe = /(?:^|[;&|(\n])\s*(?:cd|pushd)\s+(?:-[LP]\s+)*(?:--\s+)?("[^"]+"|'[^']+'|[^\s;&|()<>]+)/g;
-  for (const match of command.matchAll(dirRe)) {
-    const raw = (match[1] || '').replace(/^['"]|['"]$/g, '').trim();
-    if (!raw || raw === '-' || raw.includes('$') || raw.includes('`')) continue;
-    const abs = resolveTarget(baseDir || process.cwd(), raw);
-    for (const r of findFreezeRootsForTarget(abs, baseDir)) roots.add(r);
-  }
+  const leafReal = resolvePath(baseDir || process.cwd(), targetPath, { preserveLeaf: true });
+  if (leafReal) walk(leafReal);
+  const fullReal = resolvePath(baseDir || process.cwd(), targetPath);
+  if (fullReal) walk(fullReal);
   return [...roots];
 };
 
@@ -228,21 +214,36 @@ if (SHELL_TOOLS.has(tool)) {
   const freezeRoot = pickFreezeRoot(execDir);
   if (result.decision !== 'deny') {
     const base = execDir || freezeRoot || process.cwd();
-    const cdFreezeRoots = extractDirChangeRoots(command, base);
-    for (const target of resolveRedirectTargets(command, base, homedir())) {
-      const checkRoots = new Set();
+    const hints = discoverRedirectFreezeHints(command, base, homedir());
+    const hintRoots = new Set();
+    for (const d of hints.enteredDirs) {
+      for (const r of findFreezeRootsForTarget(d, base)) hintRoots.add(r);
+    }
+    for (const c of hints.candidateTargets) {
+      for (const r of findFreezeRootsForTarget(c, base)) hintRoots.add(r);
+    }
+    const checkTarget = (target, extraRoots = []) => {
+      const checkRoots = new Set(extraRoots);
       if (freezeRoot) checkRoots.add(freezeRoot);
-      for (const r of cdFreezeRoots) checkRoots.add(r);
       for (const r of findFreezeRootsForTarget(target, base)) checkRoots.add(r);
       for (const rootCandidate of checkRoots) {
         const guard = decidePath(rootCandidate, target);
         if (guard.decision === 'deny') {
           result = guard;
-          break;
+          return;
         }
         if (guard.decision === 'ask' && result.decision === 'allow') result = guard;
       }
+    };
+    for (const target of resolveRedirectTargets(command, base, homedir())) {
+      checkTarget(target, hintRoots);
       if (result.decision === 'deny') break;
+    }
+    if (result.decision !== 'deny') {
+      for (const cand of hints.candidateTargets) {
+        checkTarget(cand);
+        if (result.decision === 'deny') break;
+      }
     }
   }
 } else if (WRITE_TOOLS.has(tool)) {
