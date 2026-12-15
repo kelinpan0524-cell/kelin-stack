@@ -794,6 +794,9 @@ print(json.dumps({"skills": sorted(ctx.skills), "tools": sorted(ctx.tools), "hoo
         record('hermes-cli-doctor', true, 'skipped (hermes not installed)', { skipped: true });
       }
 
+      const ensureWf = spawnSync(process.execPath, [path.join(pluginRoot, 'skills', 'kelin-agents', 'scripts', 'ensure-workflow.mjs'), '--global', 'hermes', '--dry-run'], { encoding: 'utf8', env: hermesEnv });
+      record('hermes-ensure-workflow', ensureWf.status === 0, ensureWf.status === 0 ? 'SOUL.md dry-run ok' : (ensureWf.stderr || ensureWf.stdout).trim().slice(0, 160));
+
       const uninst = spawnSync('bash', [path.join(pluginRoot, 'install.sh'), '--host', 'hermes', '--scope', 'user', '--uninstall'], { encoding: 'utf8', env: hermesEnv });
       const instOk = dry.status === 0 && inst.status === 0 && uninst.status === 0 && !existsSync(installedPlugin);
       record('hermes-installer-roundtrip', instOk, instOk ? 'dry-run+install+uninstall ok' : (inst.stderr || uninst.stderr || dry.stderr).trim().slice(0, 160));

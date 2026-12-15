@@ -14,8 +14,10 @@ export const RUNNERS = {
   antigravity: { bin: 'agy', session: true },
 };
 export const ROLES = { review: 'read', critique: 'read', diagnose: 'read', implement: 'write' };
+export const CODEX_DEFAULT_MODEL = 'gpt-6.3-astra';
+export const CODEX_DEFAULT_REASONING_EFFORT = 'max';
 
-const VALUE_FLAGS = new Set(['--set-role', '--runner', '--role', '--workspace', '--prompt', '--session', '--timeout', '--review-policy-ref']);
+const VALUE_FLAGS = new Set(['--set-role', '--runner', '--role', '--workspace', '--prompt', '--session', '--timeout', '--review-policy-ref', '--model', '--reasoning-effort']);
 const BOOL_FLAGS = new Set(['--dry-run', '--scan', '--no-review-policy', '--allow-worktree-review-policy', '--help', '-h']);
 const KNOWN_FLAGS = new Set([...VALUE_FLAGS, ...BOOL_FLAGS]);
 const MAX_OUTPUT_CHARS = 12000;
@@ -113,9 +115,19 @@ export function resolveRole(role, config, explicitRunner) {
 
 export function sandboxFor(role, runner) {
   const mode = ROLES[role] ?? 'read';
-  if (runner === 'codex') return mode === 'read' ? ['-s', 'read-only', '-c', 'model_reasoning_effort="high"'] : ['-s', 'workspace-write'];
+  if (runner === 'codex') return mode === 'read' ? ['-s', 'read-only'] : ['-s', 'workspace-write'];
   if (runner === 'antigravity') return mode === 'read' ? ['--mode', 'plan'] : ['--mode', 'accept-edits'];
   return [];
+}
+
+function validateCodexOverrides(model, reasoningEffort) {
+  if (model !== null && !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(model)) {
+    return '--model must be a non-empty model name without spaces, quotes, or leading "-"';
+  }
+  if (reasoningEffort !== null && !/^[a-z0-9][a-z0-9_-]*$/i.test(reasoningEffort)) {
+    return '--reasoning-effort must match /^[a-z0-9][a-z0-9_-]*$/i (e.g. low|medium|high|xhigh|max)';
+  }
+  return null;
 }
 
 export function parseCliArgs(argv) {
@@ -153,8 +165,25 @@ export function parseCliArgs(argv) {
   return { cmd: positional[0] ?? null, values, flags };
 }
 
-export function buildCodexArgs({ workspace, prompt, session, role, outFile }) {
-  const args = ['exec', '--skip-git-repo-check', ...sandboxFor(role, 'codex'), '-C', workspace];
+export function buildCodexArgs({
+  workspace,
+  prompt,
+  session,
+  role,
+  outFile,
+  model = CODEX_DEFAULT_MODEL,
+  reasoningEffort = CODEX_DEFAULT_REASONING_EFFORT,
+}) {
+  const resolvedModel = model ?? CODEX_DEFAULT_MODEL;
+  const resolvedEffort = reasoningEffort ?? CODEX_DEFAULT_REASONING_EFFORT;
+  const args = [
+    'exec',
+    '--skip-git-repo-check',
+    '-m', resolvedModel,
+    '-c', `model_reasoning_effort="${resolvedEffort}"`,
+    ...sandboxFor(role, 'codex'),
+    '-C', workspace,
+  ];
   if (session) args.push('resume', session);
   args.push('-o', outFile, '--json');
   if (prompt !== null && prompt !== undefined && prompt !== '') args.push('--', prompt);
@@ -281,9 +310,9 @@ function which(bin) {
   try { execFileSync('which', [bin], { stdio: ['ignore', 'pipe', 'ignore'] }); return true; } catch { return false; }
 }
 
-function runCodex({ workspace, prompt, session, role, timeoutMs, bin }) {
+function runCodex({ workspace, prompt, session, role, timeoutMs, bin, model, reasoningEffort }) {
   const outFile = path.join(tmpdir(), `kelin-delegate-${process.pid}-${Date.now()}.md`);
-  const args = buildCodexArgs({ workspace, prompt, session, role, outFile });
+  const args = buildCodexArgs({ workspace, prompt, session, role, outFile, model, reasoningEffort });
   const res = spawnRunner(bin, args, { workspace, timeoutMs });
   const sessionMatch = res.stdout.match(/"(?:session_id|thread_id|conversation_id)"\s*:\s*"([^"]+)"/);
   const text = existsSync(outFile) ? readFileSync(outFile, 'utf8').trim() : '';
@@ -344,7 +373,7 @@ function main() {
     print({ ok: true, action: 'scan', detected, note: '已安装不等于已认证；未配置角色前 run --role 返回 NEEDS_ROLE_CHOICE' });
   }
 
-  const usage = 'usage: delegate.mjs run --runner <zcode|codex|antigravity> [--role <review|critique|diagnose|implement>] [--workspace DIR] --prompt "..." [--session ID] [--timeout S] [--review-policy-ref REF] [--allow-worktree-review-policy] [--no-review-policy] [--dry-run] | config --set-role role=<runner|host|a,b> | onboard --scan';
+  const usage = 'usage: delegate.mjs run --runner <zcode|codex|antigravity> [--role <review|critique|diagnose|implement>] [--workspace DIR] --prompt "..." [--session ID] [--timeout S] [--model M] [--reasoning-effort E] [--review-policy-ref REF] [--allow-worktree-review-policy] [--no-review-policy] [--dry-run] | config --set-role role=<runner|host|a,b> | onboard --scan';
   if (cmd !== 'run') print({ ok: false, error: usage });
 
   const runner = flag('--runner');
@@ -359,6 +388,8 @@ function main() {
   const noReviewPolicy = flags.has('--no-review-policy');
   const allowWorktreePolicy = flags.has('--allow-worktree-review-policy');
   const reviewPolicyRef = flag('--review-policy-ref');
+  const explicitModel = flag('--model');
+  const explicitReasoningEffort = flag('--reasoning-effort');
 
   if (!Number.isFinite(timeoutSec) || timeoutSec > MAX_TIMEOUT_SEC || timeoutMs < 1) {
     print({ ok: false, error: `--timeout must be a positive number (>= 0.001 and <= ${MAX_TIMEOUT_SEC})` });
@@ -375,6 +406,13 @@ function main() {
   const rest = Array.isArray(resolved.runner) ? resolved.runner.slice(1) : [];
 
   if (!RUNNERS[pick]) print({ ok: false, error: `unknown runner: ${pick}` });
+  if (pick !== 'codex' && (explicitModel !== null || explicitReasoningEffort !== null)) {
+    print({ ok: false, error: '--model and --reasoning-effort are only supported for --runner codex' });
+  }
+  const overrideErr = pick === 'codex' ? validateCodexOverrides(explicitModel, explicitReasoningEffort) : null;
+  if (overrideErr) print({ ok: false, error: overrideErr });
+  const codexModel = pick === 'codex' ? (explicitModel ?? CODEX_DEFAULT_MODEL) : undefined;
+  const codexReasoningEffort = pick === 'codex' ? (explicitReasoningEffort ?? CODEX_DEFAULT_REASONING_EFFORT) : undefined;
   if (pick === 'codex' && (!prompt || prompt === '-')) {
     print({ ok: false, error: 'codex requires a non-empty --prompt other than "-"' });
   }
@@ -414,6 +452,7 @@ function main() {
       role,
       workspace,
       sandbox: sandboxFor(role, pick),
+      ...(pick === 'codex' ? { model: codexModel, reasoning_effort: codexReasoningEffort } : {}),
       session: session ?? null,
       ...(role === 'review' ? { review_policy_injected: reviewPolicyInjected, review_policy_source: reviewPolicySource } : {}),
       notes,
@@ -422,7 +461,7 @@ function main() {
 
   const started = Date.now();
   const result = pick === 'codex'
-    ? runCodex({ workspace, prompt: effectivePrompt, session, role, timeoutMs, bin })
+    ? runCodex({ workspace, prompt: effectivePrompt, session, role, timeoutMs, bin, model: codexModel, reasoningEffort: codexReasoningEffort })
     : pick === 'antigravity'
       ? runAntigravity({ workspace, prompt: effectivePrompt, session, role, timeoutSec, timeoutMs, bin })
       : runZcode({ workspace, prompt: effectivePrompt, bin, timeoutMs });
@@ -437,6 +476,7 @@ function main() {
     status: succeeded ? 'SUCCESS' : 'ERROR',
     runner: pick,
     role,
+    ...(pick === 'codex' ? { model: codexModel, reasoning_effort: codexReasoningEffort } : {}),
     ...(reviewVerdict !== undefined ? { verdict: reviewVerdict } : {}),
     session_id: result.session,
     resumable: RUNNERS[pick].session && Boolean(result.session),

@@ -40,6 +40,7 @@ def find_node() -> str | None:
         return on_path
     home = Path.home()
     candidates = [
+        home / ".local" / "bin" / "node",
         Path("/opt/homebrew/bin/node"),
         Path("/usr/local/bin/node"),
         Path("/usr/bin/node"),

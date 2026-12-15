@@ -555,7 +555,7 @@ except Exception:
 print("manifest:", mf, "entries:", len(m["entries"]))
 PY
 echo "装好了。可选下一步：把 kelin 路由块写进 AGENTS："
-if [[ "$HOST" == "codex" || "$HOST" == "antigravity" ]]; then
+if [[ "$HOST" == "codex" || "$HOST" == "antigravity" || "$HOST" == "hermes" ]]; then
   echo "  node \"$SRC/kelin-agents/scripts/ensure-workflow.mjs\" --global $HOST   # 用户级"
 fi
 echo "  node \"$SRC/kelin-agents/scripts/ensure-workflow.mjs\" \"$TARGET/AGENTS.md\"  # 项目级（如指定了 --path）"

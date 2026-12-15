@@ -208,9 +208,10 @@ git clone https://github.com/kelinpan0524-cell/kelin-stack.git && cd kelin-stack
 ./install.sh --host hermes --scope user --dry-run
 ./install.sh --host hermes --scope user
 
-# 在目标 Hermes profile 中启用并体检
+# 在目标 Hermes profile 中启用、体检，并可选将 kelin-stack 运用规则幂等写入 SOUL.md
 hermes plugins enable kelin-stack
 hermes plugins doctor kelin-stack --ci
+node skills/kelin-agents/scripts/ensure-workflow.mjs --global hermes --dry-run
 
 # 仅装指定子集到 ${HERMES_HOME:-~/.hermes}/skills/，或装到单个项目 .hermes/skills/
 ./install.sh --host hermes --scope user --subset "kelin-mode,kelin-verify,kelin-review"

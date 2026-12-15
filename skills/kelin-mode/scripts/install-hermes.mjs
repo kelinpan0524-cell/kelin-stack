@@ -310,3 +310,4 @@ try {
 
 process.stdout.write(`已安装 Hermes 原生插件到: ${pluginDir}\n`);
 process.stdout.write('下一步：运行 hermes plugins enable kelin-stack && hermes plugins doctor kelin-stack --ci\n');
+process.stdout.write(`可选：把 kelin-stack 路由块幂等写入 SOUL.md（先预览）：node "${path.join(repo, 'skills/kelin-agents/scripts/ensure-workflow.mjs')}" --global hermes --dry-run\n`);

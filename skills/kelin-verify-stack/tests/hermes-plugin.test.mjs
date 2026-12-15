@@ -14,6 +14,7 @@ const freezeScript = path.join(repo, 'skills', 'kelin-safety', 'scripts', 'freez
 const releaseScript = path.join(repo, 'skills', 'kelin-release', 'scripts', 'release.mjs');
 const modeScript = path.join(repo, 'skills', 'kelin-mode', 'scripts', 'mode.mjs');
 const prefsScript = path.join(repo, 'skills', 'kelin-mode', 'scripts', 'prefs.mjs');
+const ensureWorkflowScript = path.join(repo, 'skills', 'kelin-agents', 'scripts', 'ensure-workflow.mjs');
 
 const initGitRepo = (dir) => {
   const git = (args) => {
@@ -471,6 +472,51 @@ test('Hermes installer enforces dry-run, atomic upgrade/uninstall, ownership, sy
     });
     assert.equal(getPref.status, 0, getPref.stderr);
     assert.equal(JSON.parse(getPref.stdout).value, 'prefer-native');
+
+    // ensure-workflow.mjs --global hermes (dry-run, append to SOUL.md, idempotent re-run, symlink refusal)
+    const soulHermes = path.join(base, 'soul-hermes');
+    const soulFile = path.join(soulHermes, 'SOUL.md');
+    await mkdir(soulHermes, { recursive: true });
+    await writeFile(soulFile, '# 我是谁\n\n私人管家。\n', 'utf8');
+    const wfEnv = { ...env, HERMES_HOME: soulHermes };
+    const wfDry = spawnSync(process.execPath, [ensureWorkflowScript, '--global', 'hermes', '--dry-run'], { encoding: 'utf8', env: wfEnv });
+    assert.equal(wfDry.status, 0, wfDry.stderr);
+    assert.equal(JSON.parse(wfDry.stdout).action, 'would-append');
+    assert.equal(readFileSync(soulFile, 'utf8'), '# 我是谁\n\n私人管家。\n');
+
+    const wfApply = spawnSync(process.execPath, [ensureWorkflowScript, '--global', 'hermes'], { encoding: 'utf8', env: wfEnv });
+    assert.equal(wfApply.status, 0, wfApply.stderr);
+    assert.equal(JSON.parse(wfApply.stdout).action, 'appended');
+    const soulBody = readFileSync(soulFile, 'utf8');
+    assert.match(soulBody, /# 我是谁/);
+    assert.match(soulBody, /<!-- kelin:workflow:start -->/);
+    assert.match(soulBody, /kelin_mode/);
+    assert.match(soulBody, /kelin_verify/);
+
+    const wfAgain = spawnSync(process.execPath, [ensureWorkflowScript, '--global', 'hermes'], { encoding: 'utf8', env: wfEnv });
+    assert.equal(wfAgain.status, 0, wfAgain.stderr);
+    assert.equal(JSON.parse(wfAgain.stdout).action, 'present');
+
+    const freshHermes = path.join(base, 'fresh-soul-hermes');
+    const wfCreate = spawnSync(process.execPath, [ensureWorkflowScript, '--global', 'hermes'], {
+      encoding: 'utf8',
+      env: { ...env, HERMES_HOME: freshHermes },
+    });
+    assert.equal(wfCreate.status, 0, wfCreate.stderr);
+    assert.equal(JSON.parse(wfCreate.stdout).action, 'created');
+    assert.ok(existsSync(path.join(freshHermes, 'SOUL.md')));
+
+    const symSoulHermes = path.join(base, 'sym-soul-hermes');
+    await mkdir(symSoulHermes, { recursive: true });
+    const realTargetSoul = path.join(base, 'real-soul.md');
+    await writeFile(realTargetSoul, 'keep\n', 'utf8');
+    await symlink(realTargetSoul, path.join(symSoulHermes, 'SOUL.md'));
+    const wfSym = spawnSync(process.execPath, [ensureWorkflowScript, '--global', 'hermes'], {
+      encoding: 'utf8',
+      env: { ...env, HERMES_HOME: symSoulHermes },
+    });
+    assert.notEqual(wfSym.status, 0);
+    assert.equal(readFileSync(realTargetSoul, 'utf8'), 'keep\n');
   } finally {
     await rm(base, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });
   }
