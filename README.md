@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>给 AI 编程代理装上工程门禁：想清楚、先测试、拿证据验收、自审留指纹，再交出去。</strong><br>
-  一套 <code>skills/</code> + <code>agents/</code> + <code>hooks/</code> 源码，同时支持 Antigravity、WorkBuddy、ZCode 与 Codex 四宿主。
+  一套 <code>skills/</code> + <code>agents/</code> + <code>hooks/</code> 源码，同时支持 Antigravity、WorkBuddy、Hermes、ZCode 与 Codex 五宿主。
 </p>
 
 <p align="center">
@@ -132,7 +132,7 @@ $ node skills/kelin-health/scripts/health.mjs --root .
 
 ## 按宿主安装
 
-四宿主共用同一套 `skills/`、`agents/` 与钩子脚本。安装器幂等、写入前打印目标清单、不覆盖非 `kelin-*` 内容，`--uninstall` 只清理清单自有条目。各宿主能力边界与实测版本见 [跨宿主支持矩阵](docs/support-matrix.md)。
+五宿主共用同一套 `skills/`、`agents/` 与钩子脚本。安装器幂等、写入前打印目标清单、不覆盖非 `kelin-*` 内容，`--uninstall` 只清理清单自有条目。各宿主能力边界与实测版本见 [跨宿主支持矩阵](docs/support-matrix.md)。
 
 ### Antigravity（原生插件，推荐）
 
@@ -198,6 +198,29 @@ git clone https://github.com/kelinpan0524-cell/kelin-stack.git && cd kelin-stack
 
 首次安装后，在 WorkBuddy 插件市场添加本地目录 `~/.workbuddy/plugins/marketplaces/kelin-stack-market` 并启用 `kelin-stack@kelin-stack-market`（后续升级重跑脚本即可）。装完重启 WorkBuddy / ZCode（Antigravity 下轮热加载生效），输入 `kelin-plan` 或 `/kelin-plan` 即可调用。
 注意：`kelin-verify-stack`（含 `verify-stack run --all`）依赖 ZCode CLI；无 ZCode 环境可跑 `offline-check.mjs`、`node --test` 与 `verify-stack.mjs smoke --host workbuddy`。
+
+### Hermes（原生插件，推荐）
+
+```sh
+git clone https://github.com/kelinpan0524-cell/kelin-stack.git && cd kelin-stack
+
+# 安装原生插件到 ${HERMES_HOME:-~/.hermes}/plugins/kelin-stack（不修改 config.yaml）
+./install.sh --host hermes --scope user --dry-run
+./install.sh --host hermes --scope user
+
+# 在目标 Hermes profile 中启用并体检
+hermes plugins enable kelin-stack
+hermes plugins doctor kelin-stack --ci
+
+# 仅装指定子集到 ${HERMES_HOME:-~/.hermes}/skills/，或装到单个项目 .hermes/skills/
+./install.sh --host hermes --scope user --subset "kelin-mode,kelin-verify,kelin-review"
+./install.sh --host hermes --scope project --path /path/to/your-project
+
+# 安全卸载（仅移除安装器自有插件目录与清单条目，不修改 config.yaml）
+./install.sh --host hermes --scope user --uninstall
+```
+
+为避免 41 个编程技能撑爆日常聊天提示词，Hermes 原生插件只把 4 个高频核心入口（`kelin-mode` / `kelin-verify` / `kelin-review` / `kelin-ship`）注册到每轮开场清单，同时内置 4 个确定性工具（`kelin_mode`、`kelin_verify`、`kelin_gate`、`kelin_skill` 按需读取全部 41 个技能）、2 道运行时钩子（`pre_tool_call` 安全拦截与 `pre_verify` 改码后交卷前指纹验收把关）和零模型消耗的 `/kelin` 状态速览命令。与 `hermes-kelin-lead` 工具名完全隔离，可和平共存。
 
 ---
 
@@ -272,6 +295,7 @@ node skills/kelin-mode/scripts/policy-check.mjs kelin-policy.json
 node skills/kelin-verify-stack/scripts/verify-stack.mjs smoke --host antigravity
 node skills/kelin-verify-stack/scripts/verify-stack.mjs smoke --host codex
 node skills/kelin-verify-stack/scripts/verify-stack.mjs smoke --host workbuddy
+node skills/kelin-verify-stack/scripts/verify-stack.mjs smoke --host hermes
 agy plugin validate .
 ```
 
@@ -301,6 +325,7 @@ node skills/kelin-verify-stack/scripts/verify-stack.mjs run --changed skills/kel
 kelin-stack/
 ├── .antigravity-plugin/ # Antigravity 原生插件清单
 ├── .codebuddy-plugin/   # WorkBuddy / CodeBuddy 原生插件与市场清单
+├── .hermes-plugin/      # Hermes 原生插件清单与轻量 Python 适配层（4 tools + 2 hooks + /kelin）
 ├── .zcode-plugin/       # ZCode 插件清单
 ├── .claude-plugin/      # Claude Code 插件与市场清单
 ├── .cursor-plugin/      # Cursor 市场清单

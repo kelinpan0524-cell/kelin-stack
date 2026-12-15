@@ -1,0 +1,477 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { classify, validateRegistry } from '../scripts/core.mjs';
+
+const repo = path.resolve(import.meta.dirname, '..', '..', '..');
+const installer = path.join(repo, 'install.sh');
+const preToolHook = path.join(repo, 'hooks', 'pre-tool-use.mjs');
+const freezeScript = path.join(repo, 'skills', 'kelin-safety', 'scripts', 'freeze.mjs');
+const releaseScript = path.join(repo, 'skills', 'kelin-release', 'scripts', 'release.mjs');
+const modeScript = path.join(repo, 'skills', 'kelin-mode', 'scripts', 'mode.mjs');
+const prefsScript = path.join(repo, 'skills', 'kelin-mode', 'scripts', 'prefs.mjs');
+
+const initGitRepo = (dir) => {
+  const git = (args) => {
+    const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+    assert.equal(r.status, 0, `git ${args.join(' ')} failed: ${r.stderr}`);
+  };
+  git(['init', '-q']);
+  git(['config', 'user.email', 'test@example.invalid']);
+  git(['config', 'user.name', 'Test']);
+  return git;
+};
+
+test('Hermes native manifest parity, required assets, registry classify, and release plan are consistent', () => {
+  const hermesYaml = readFileSync(path.join(repo, '.hermes-plugin', 'plugin.yaml'), 'utf8');
+  const agy = JSON.parse(readFileSync(path.join(repo, '.antigravity-plugin', 'plugin.json'), 'utf8'));
+  const wb = JSON.parse(readFileSync(path.join(repo, '.codebuddy-plugin', 'plugin.json'), 'utf8'));
+  const zcode = JSON.parse(readFileSync(path.join(repo, '.zcode-plugin', 'plugin.json'), 'utf8'));
+  const claude = JSON.parse(readFileSync(path.join(repo, '.claude-plugin', 'plugin.json'), 'utf8'));
+
+  const nameMatch = /^name:\s*([A-Za-z0-9._-]+)\s*$/m.exec(hermesYaml);
+  const verMatch = /^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\s*$/m.exec(hermesYaml);
+  assert.equal(nameMatch?.[1], 'kelin-stack');
+  assert.equal(verMatch?.[1], agy.version);
+  assert.equal(verMatch?.[1], wb.version);
+  assert.equal(verMatch?.[1], zcode.version);
+  assert.equal(verMatch?.[1], claude.version);
+
+  for (const file of ['__init__.py', 'kelin_runtime.py', 'kelin_tools.py', 'kelin_hooks.py', 'kelin_slash.py']) {
+    assert.ok(existsSync(path.join(repo, '.hermes-plugin', file)), `missing .hermes-plugin/${file}`);
+  }
+
+  const registry = validateRegistry(JSON.parse(readFileSync(path.join(repo, 'skills', 'kelin-verify-stack', 'features', 'registry.json'), 'utf8')));
+  assert.deepEqual(classify({ paths: ['.hermes-plugin/plugin.yaml', '.hermes-plugin/__init__.py'], registry }).features, ['zcode:tools']);
+  assert.deepEqual(
+    classify({ paths: ['skills/kelin-mode/scripts/install-hermes.mjs'], registry }).features,
+    ['zcode:skill-invocation:kelin-mode', 'zcode:tools'],
+  );
+
+  const relPlan = spawnSync(process.execPath, [releaseScript, '--root', repo, '--bump', 'patch'], { encoding: 'utf8' });
+  assert.equal(relPlan.status, 0, relPlan.stderr);
+  const plan = JSON.parse(relPlan.stdout);
+  assert.ok(plan.manifests.includes('.hermes-plugin/plugin.yaml'), 'release.mjs must track .hermes-plugin/plugin.yaml');
+});
+
+test('pre-tool-use.mjs --host hermes enforces safety modes and freeze for terminal/write_file/patch', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'kelin-hermes-ptu-'));
+  try {
+    await mkdir(path.join(dir, 'src'), { recursive: true });
+    await mkdir(path.join(dir, 'docs'), { recursive: true });
+
+    const runPtu = (payload, mode = 'strict') => {
+      const res = spawnSync(process.execPath, [preToolHook, '--host', 'hermes'], {
+        encoding: 'utf8',
+        input: JSON.stringify(payload),
+        env: {
+          ...process.env,
+          KELIN_SAFETY: mode,
+          ZCODE_PROJECT_DIR: '/should-be-ignored-for-hermes',
+          CODEBUDDY_PROJECT_DIR: '/should-be-ignored-for-hermes',
+        },
+      });
+      assert.equal(res.status, 0, res.stderr);
+      return JSON.parse(res.stdout);
+    };
+
+    assert.equal(runPtu({ tool_name: 'terminal', tool_input: { command: 'rm -rf /' }, cwd: dir }, 'off').decision, 'allow');
+    assert.equal(runPtu({ tool_name: 'terminal', tool_input: { command: 'rm -rf /' }, cwd: dir }, 'strict').decision, 'deny');
+    assert.equal(runPtu({ tool_name: 'terminal', tool_input: { command: 'rm -rf ./tmp-data' }, cwd: dir }, 'strict').decision, 'ask');
+    assert.equal(runPtu({ tool_name: 'terminal', tool_input: { command: 'rm -rf ./tmp-data' }, cwd: dir }, 'relaxed').decision, 'allow');
+    assert.equal(runPtu({ tool_name: 'terminal', tool_input: { command: 'ls' }, cwd: dir }, 'strict').decision, 'allow');
+
+    const freezeRes = spawnSync(process.execPath, [freezeScript, 'set', 'src', '--root', dir], { encoding: 'utf8' });
+    assert.equal(freezeRes.status, 0, freezeRes.stderr);
+
+    assert.equal(
+      runPtu({ tool_name: 'write_file', tool_input: { path: path.join(dir, 'docs', 'out.md') }, cwd: dir }, 'strict').decision,
+      'deny',
+    );
+    assert.equal(
+      runPtu({ tool_name: 'write_file', tool_input: { path: path.join(dir, 'src', 'ok.js') }, cwd: dir }, 'strict').decision,
+      'allow',
+    );
+    assert.equal(
+      runPtu({ tool_name: 'patch', tool_input: { path: path.join(dir, 'docs', 'out.md') }, cwd: dir }, 'strict').decision,
+      'deny',
+    );
+    assert.equal(
+      runPtu(
+        { tool_name: 'patch', tool_input: { patch: `*** Begin Patch\n*** Update File: ${path.join(dir, 'docs', 'v4a.md')}\n*** End Patch` }, cwd: dir },
+        'strict',
+      ).decision,
+      'deny',
+    );
+    assert.equal(
+      runPtu(
+        { tool_name: 'patch', tool_input: { path: path.join(dir, 'src', 'ok.js'), patch: `*** Begin Patch\n*** Update File: ${path.join(dir, 'docs', 'v4a.md')}\n*** End Patch` }, cwd: dir },
+        'strict',
+      ).decision,
+      'deny',
+    );
+    assert.equal(
+      runPtu(
+        { tool_name: 'terminal', tool_input: { command: 'echo x > ../docs/escape.txt', workdir: path.join(dir, 'src') }, cwd: dir },
+        'strict',
+      ).decision,
+      'deny',
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('Installed Hermes plugin exposes 4 core skills, 4 tools, 2 hooks, /kelin, and enforces pre_verify + safety end-to-end', async () => {
+  const base = await mkdtemp(path.join(tmpdir(), 'kelin-hermes-e2e-'));
+  try {
+    const fakeHome = path.join(base, 'home');
+    const hermesHome = path.join(fakeHome, '.hermes');
+    const ws = path.join(base, 'demo-repo');
+    const plainRepo = path.join(base, 'plain-repo');
+    await mkdir(fakeHome, { recursive: true });
+    await mkdir(path.join(ws, 'src'), { recursive: true });
+    await mkdir(path.join(ws, 'docs'), { recursive: true });
+    await mkdir(plainRepo, { recursive: true });
+
+    const gitWs = initGitRepo(ws);
+    await writeFile(path.join(ws, 'src', 'app.js'), 'export const x = 1;\n');
+    await writeFile(path.join(ws, 'docs', 'note.md'), 'hello\n');
+    gitWs(['add', '-A']);
+    gitWs(['commit', '-qm', 'init']);
+    gitWs(['checkout', '-qb', 'feat/demo']);
+
+    const gitPlain = initGitRepo(plainRepo);
+    await writeFile(path.join(plainRepo, 'README.md'), 'plain\n');
+    gitPlain(['add', '-A']);
+    gitPlain(['commit', '-qm', 'init']);
+
+    const env = { ...process.env, HOME: fakeHome, HERMES_HOME: hermesHome };
+    const inst = spawnSync('bash', [installer, '--host', 'hermes', '--scope', 'user'], { encoding: 'utf8', env });
+    assert.equal(inst.status, 0, `${inst.stdout}\n${inst.stderr}`);
+
+    const installedDir = path.join(hermesHome, 'plugins', 'kelin-stack');
+    assert.ok(existsSync(path.join(installedDir, 'plugin.yaml')));
+    assert.ok(existsSync(path.join(installedDir, '__init__.py')));
+    assert.ok(!existsSync(path.join(installedDir, '.git')), 'installed plugin must exclude .git');
+    assert.ok(!existsSync(path.join(installedDir, 'skills', 'kelin-verify-stack', 'tests')), 'installed plugin must exclude tests/');
+    assert.ok(!existsSync(path.join(hermesHome, 'config.yaml')), 'installer must not create/modify config.yaml');
+
+    if (spawnSync('which', ['hermes'], { encoding: 'utf8' }).status === 0) {
+      const doc = spawnSync('hermes', ['plugins', 'doctor', installedDir, '--ci'], { encoding: 'utf8', env });
+      assert.equal(doc.status, 0, `hermes plugins doctor failed:\n${doc.stdout}\n${doc.stderr}`);
+    }
+
+    const freezeRes = spawnSync(process.execPath, [freezeScript, 'set', 'src', '--root', ws], { encoding: 'utf8' });
+    assert.equal(freezeRes.status, 0, freezeRes.stderr);
+
+    const nonGitProj = path.join(base, 'nongit-proj');
+    await mkdir(path.join(nonGitProj, 'src'), { recursive: true });
+    await mkdir(path.join(nonGitProj, 'docs'), { recursive: true });
+    const ngFreeze = spawnSync(process.execPath, [freezeScript, 'set', 'src', '--root', nonGitProj], { encoding: 'utf8' });
+    assert.equal(ngFreeze.status, 0, ngFreeze.stderr);
+
+    const outsideEscape = path.join(base, 'outside-escape.txt');
+    await writeFile(outsideEscape, 'outside\n');
+    await symlink(outsideEscape, path.join(ws, 'src', 'escape-link.txt'));
+
+    const pyScript = `
+import importlib.util, json, os, pathlib, sys
+
+plugin_dir = pathlib.Path(sys.argv[1])
+ws = pathlib.Path(sys.argv[2])
+plain = pathlib.Path(sys.argv[3])
+nongit = pathlib.Path(sys.argv[4])
+
+spec = importlib.util.spec_from_file_location("ks_hermes_e2e", plugin_dir / "__init__.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+class FakeCtx:
+    def __init__(self):
+        self.skills = {}
+        self.tools = {}
+        self.hooks = {}
+        self.commands = {}
+    def register_skill(self, name, path, description=""):
+        self.skills[name] = (str(path), description)
+    def register_tool(self, name, toolset, schema, handler, **kw):
+        self.tools[name] = {"toolset": toolset, "schema": schema, "handler": handler}
+    def register_hook(self, name, cb):
+        self.hooks[name] = cb
+    def register_command(self, name, cb, **kw):
+        self.commands[name] = cb
+
+ctx = FakeCtx()
+mod.register(ctx)
+
+assert sorted(ctx.skills) == ["kelin-mode", "kelin-review", "kelin-ship", "kelin-verify"], ctx.skills
+for sname, (spath, sdesc) in ctx.skills.items():
+    assert pathlib.Path(spath).is_file(), spath
+    assert len(sdesc) <= 60, (sname, len(sdesc))
+assert sorted(ctx.tools) == ["kelin_gate", "kelin_mode", "kelin_skill", "kelin_verify"]
+assert sorted(ctx.hooks) == ["pre_tool_call", "pre_verify"]
+assert "kelin" in ctx.commands
+
+# 1. kelin_skill on-demand loader + traversal guard
+skill_list = json.loads(ctx.tools["kelin_skill"]["handler"]({"action": "list"}))
+assert skill_list["ok"] and skill_list["count"] >= 40, skill_list
+plan_view = json.loads(ctx.tools["kelin_skill"]["handler"]({"action": "view", "name": "kelin-plan"}))
+assert plan_view["ok"] and pathlib.Path(plan_view["skill_dir"]).is_dir() and "kelin-plan" in plan_view["content"]
+ref_view = json.loads(ctx.tools["kelin_skill"]["handler"]({"action": "view", "name": "kelin-mode", "reference": "playbooks.md"}))
+assert ref_view["ok"] and "investigate" in ref_view["content"]
+bad_skill = json.loads(ctx.tools["kelin_skill"]["handler"]({"action": "view", "name": "../etc"}))
+assert not bad_skill["ok"]
+bad_ref = json.loads(ctx.tools["kelin_skill"]["handler"]({"action": "view", "name": "kelin-mode", "reference": "../SKILL.md"}))
+assert not bad_ref["ok"]
+
+# 2. kelin_mode route/init/status/budget
+route = json.loads(ctx.tools["kelin_mode"]["handler"]({"action": "route", "root": str(ws), "task": "修复报价提交 500 报错"}))
+assert route["ok"] and route["mode"] == "fix", route
+init = json.loads(ctx.tools["kelin_mode"]["handler"]({"action": "init", "root": str(ws), "mode": "light"}))
+assert init["ok"] and init["phase"] == "intake", init
+budget = json.loads(ctx.tools["kelin_mode"]["handler"]({"action": "budget"}))
+assert budget["ok"] and 0 <= budget["maxAgents"] <= 2, budget
+
+# 3. pre_tool_call safety + freeze + invalid mode fail-closed
+pre_tool = ctx.hooks["pre_tool_call"]
+os.environ["KELIN_SAFETY"] = "off"
+assert pre_tool(tool_name="terminal", args={"command": "rm -rf /", "workdir": str(ws)}) is None
+os.environ["KELIN_SAFETY"] = "bogus-mode"
+blk_invalid = pre_tool(tool_name="terminal", args={"command": "rm -rf /", "workdir": str(ws)})
+assert blk_invalid and blk_invalid["action"] == "block", blk_invalid
+os.environ["KELIN_SAFETY"] = "strict"
+assert pre_tool(tool_name="read_file", args={"path": str(ws / "docs/note.md")}) is None
+blk = pre_tool(tool_name="terminal", args={"command": "rm -rf /", "workdir": str(ws)})
+assert blk and blk["action"] == "block", blk
+apr = pre_tool(tool_name="terminal", args={"command": "rm -rf ./old-build", "workdir": str(ws)})
+assert apr and apr["action"] == "approve", apr
+assert pre_tool(tool_name="terminal", args={"command": "ls", "workdir": str(ws)}) is None
+frz_write = pre_tool(tool_name="write_file", args={"path": str(ws / "docs/note.md")})
+assert frz_write and frz_write["action"] == "block", frz_write
+assert pre_tool(tool_name="write_file", args={"path": str(ws / "src/app.js")}) is None
+frz_sub_redir = pre_tool(tool_name="terminal", args={"command": "echo x > ../docs/escape.txt", "workdir": str(ws / "src")})
+assert frz_sub_redir and frz_sub_redir["action"] == "block", frz_sub_redir
+# Symlink inside frozen src pointing outside must still hit freeze root and block
+frz_sym = pre_tool(tool_name="write_file", args={"path": str(ws / "src/escape-link.txt")})
+assert frz_sym and frz_sym["action"] == "block", frz_sym
+# Non-git directory freeze guard (write_file + terminal workdir)
+ng_write = pre_tool(tool_name="write_file", args={"path": str(nongit / "docs/out.md")})
+assert ng_write and ng_write["action"] == "block", ng_write
+ng_term = pre_tool(tool_name="terminal", args={"command": "echo x > ../docs/out.md", "workdir": str(nongit / "src")})
+assert ng_term and ng_term["action"] == "block", ng_term
+# Multi-file V4A patch (unfrozen first + frozen second) & path+patch coexistence must block
+multi_patch = f"*** Begin Patch\\n*** Update File: {plain / 'README.md'}\\n*** Update File: {ws / 'docs/note.md'}\\n*** End Patch"
+frz_multi = pre_tool(tool_name="patch", args={"patch": multi_patch})
+assert frz_multi and frz_multi["action"] == "block", frz_multi
+coexist_patch = f"*** Begin Patch\\n*** Update File: {ws / 'docs/note.md'}\\n*** End Patch"
+frz_coexist = pre_tool(tool_name="patch", args={"path": str(ws / "src/app.js"), "patch": coexist_patch})
+assert frz_coexist and frz_coexist["action"] == "block", frz_coexist
+# Corrupt non-UTF-8 safety.mode fails closed to strict
+saved_safety = os.environ.pop("KELIN_SAFETY", None)
+bad_mode_file = pathlib.Path.home() / ".kelin" / "safety.mode"
+bad_mode_file.parent.mkdir(parents=True, exist_ok=True)
+bad_mode_file.write_bytes(b"\\xff\\xfe")
+blk_corrupt = pre_tool(tool_name="terminal", args={"command": "rm -rf /", "workdir": str(ws)})
+assert blk_corrupt and blk_corrupt["action"] == "block", blk_corrupt
+bad_mode_file.unlink()
+if saved_safety is not None:
+    os.environ["KELIN_SAFETY"] = saved_safety
+
+# 4. pre_verify + kelin_verify fingerprint lifecycle
+pre_verify = ctx.hooks["pre_verify"]
+# Non-kelin repo stays silent
+assert pre_verify(attempt=0, changed_paths=[str(plain / "README.md")]) is None
+# Editing only .kelin/* stays silent
+assert pre_verify(attempt=0, changed_paths=[str(ws / ".kelin/state.json")]) is None
+# Add verify.json + edit src/app.js -> pre_verify nudges once
+(ws / ".kelin" / "verify.json").write_text(json.dumps({"checks": [{"id": "ok", "cmd": "node -e \\"process.exit(0)\\""}]}), encoding="utf-8")
+(ws / "src" / "app.js").write_text("export const x = 2;\\n", encoding="utf-8")
+nudge = pre_verify(attempt=0, changed_paths=[str(ws / "src/app.js")])
+assert nudge and nudge["action"] == "continue" and "demo-repo" in nudge["message"], nudge
+# Bounded to 1 nudge per turn
+assert pre_verify(attempt=1, changed_paths=[str(ws / "src/app.js")]) is None
+# Run kelin_verify under minimal PATH -> atomic acceptance.json -> pre_verify passes silently!
+saved_path = os.environ.get("PATH", "")
+os.environ["PATH"] = "/usr/bin:/bin"
+ver = json.loads(ctx.tools["kelin_verify"]["handler"]({"root": str(ws)}))
+os.environ["PATH"] = saved_path
+assert ver["ok"] and ver["verdict"] == "VERIFIED", ver
+assert (ws / ".kelin" / "acceptance.json").is_file()
+assert pre_verify(attempt=0, changed_paths=[str(ws / "src/app.js")]) is None
+chk_cur = json.loads(ctx.tools["kelin_verify"]["handler"]({"root": str(ws), "action": "check"}))
+assert chk_cur["ok"] and chk_cur["status"] == "CURRENT" and chk_cur["total"] == 1 and chk_cur["passed"] == 1 and chk_cur["failed"] == 0, chk_cur
+# Modify verify.json without touching code -> specHash mismatch -> STALE!
+(ws / ".kelin" / "verify.json").write_text(json.dumps({"checks": [{"id": "ok", "cmd": "node -e \\"process.exit(0)\\""}, {"id": "ok2", "cmd": "node -e \\"process.exit(0)\\""}]}), encoding="utf-8")
+chk_spec_stale = json.loads(ctx.tools["kelin_verify"]["handler"]({"root": str(ws), "action": "check"}))
+assert not chk_spec_stale["ok"] and chk_spec_stale["status"] == "STALE", chk_spec_stale
+nudge_spec = pre_verify(attempt=0, changed_paths=[str(ws / "src/app.js")])
+assert nudge_spec and nudge_spec["action"] == "continue" and "STALE" in nudge_spec["message"], nudge_spec
+# Re-verify then edit code -> STALE -> pre_verify nudges again!
+ver2 = json.loads(ctx.tools["kelin_verify"]["handler"]({"root": str(ws)}))
+assert ver2["ok"] and ver2["verdict"] == "VERIFIED", ver2
+(ws / "src" / "app.js").write_text("export const x = 3;\\n", encoding="utf-8")
+chk_stale = json.loads(ctx.tools["kelin_verify"]["handler"]({"root": str(ws), "action": "check"}))
+assert not chk_stale["ok"] and chk_stale["status"] == "STALE", chk_stale
+nudge2 = pre_verify(attempt=0, changed_paths=[str(ws / "src/app.js")])
+assert nudge2 and nudge2["action"] == "continue" and "STALE" in nudge2["message"], nudge2
+
+# 5. kelin_gate preflight, gate_scan & review_check (default + custom review_file)
+pf = json.loads(ctx.tools["kelin_gate"]["handler"]({"action": "preflight", "root": str(ws)}))
+assert pf["ok"], pf
+gs = json.loads(ctx.tools["kelin_gate"]["handler"]({"action": "gate_scan", "root": str(ws)}))
+assert gs["ok"], gs
+(ws / ".kelin" / "review.md").write_text("---\\nverdict: clean\\n---\\n# 结论\\nP0: 0 / P1: 0\\n", encoding="utf-8")
+rc_write = json.loads(ctx.tools["kelin_gate"]["handler"]({"action": "review_check", "root": str(ws), "write_stamp": True}))
+assert rc_write["ok"] and rc_write["status"] == "CURRENT", rc_write
+rc_read = json.loads(ctx.tools["kelin_gate"]["handler"]({"action": "review_check", "root": str(ws)}))
+assert rc_read["ok"] and rc_read["status"] == "CURRENT", rc_read
+custom_rev = ws / "docs" / "custom-review.md"
+custom_rev.write_text("---\\nverdict: clean\\n---\\n# 结论\\nP0: 0 / P1: 0\\n", encoding="utf-8")
+rc_custom = json.loads(ctx.tools["kelin_gate"]["handler"]({"action": "review_check", "root": str(ws), "review_file": "docs/custom-review.md", "write_stamp": True}))
+assert rc_custom["ok"] and rc_custom["status"] == "CURRENT" and rc_custom.get("reportFile") == "docs/custom-review.md", rc_custom
+
+# 6. /kelin slash command
+cmd = ctx.commands["kelin"]
+out_ws = cmd(str(ws))
+assert "demo-repo" in out_ws and "light/intake" in out_ws and "STALE" in out_ws and "冻结中" in out_ws, out_ws
+assert "strict" in cmd("safety")
+assert "4 个核心入口" in cmd("skills")
+
+# 7. kelin_verify refuses symlink acceptance.json
+acc_file = ws / ".kelin" / "acceptance.json"
+outside = ws.parent / "outside-target.json"
+outside.write_text("KEEP", encoding="utf-8")
+acc_file.unlink()
+acc_file.symlink_to(outside)
+sym_ver = json.loads(ctx.tools["kelin_verify"]["handler"]({"root": str(ws)}))
+assert not sym_ver["ok"] and "符号链接" in str(sym_ver.get("receiptWriteError", "")), sym_ver
+assert outside.read_text(encoding="utf-8") == "KEEP"
+print("ALL_HERMES_E2E_OK")
+`;
+    const pyRes = spawnSync('python3', ['-c', pyScript, installedDir, ws, plainRepo, nonGitProj], { encoding: 'utf8', env });
+    assert.equal(pyRes.status, 0, `python e2e failed:\n${pyRes.stdout}\n${pyRes.stderr}`);
+    assert.match(pyRes.stdout, /ALL_HERMES_E2E_OK/);
+  } finally {
+    await rm(base, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });
+  }
+});
+
+test('Hermes installer enforces dry-run, atomic upgrade/uninstall, ownership, symlink guards, and failure recovery', async () => {
+  const base = await mkdtemp(path.join(tmpdir(), 'kelin-hermes-inst-'));
+  try {
+    const fakeHome = path.join(base, 'home');
+    const hermesHome = path.join(fakeHome, '.hermes');
+    const proj = path.join(base, 'proj');
+    await mkdir(fakeHome, { recursive: true });
+    await mkdir(proj, { recursive: true });
+    const env = { ...process.env, HOME: fakeHome, HERMES_HOME: hermesHome };
+    const pluginDir = path.join(hermesHome, 'plugins', 'kelin-stack');
+
+    // Empty environment --uninstall has zero filesystem side effects
+    const emptyHermes = path.join(base, 'never-installed-hermes');
+    const emptyUninst = spawnSync('bash', [installer, '--host', 'hermes', '--scope', 'user', '--uninstall'], {
+      encoding: 'utf8',
+      env: { ...env, HERMES_HOME: emptyHermes },
+    });
+    assert.equal(emptyUninst.status, 0, emptyUninst.stderr);
+    assert.ok(!existsSync(emptyHermes), 'uninstall on empty HERMES_HOME must not create directories or lock files');
+
+    // Dry-run does not write
+    const dry = spawnSync('bash', [installer, '--host', 'hermes', '--scope', 'user', '--dry-run'], { encoding: 'utf8', env });
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.ok(!existsSync(pluginDir));
+
+    // Full plugin rejects --symlink
+    const badLink = spawnSync('bash', [installer, '--host', 'hermes', '--scope', 'user', '--symlink'], { encoding: 'utf8', env });
+    assert.equal(badLink.status, 2);
+
+    // Install + idempotent upgrade
+    const ins1 = spawnSync('bash', [installer, '--host', 'hermes', '--scope', 'user'], { encoding: 'utf8', env });
+    assert.equal(ins1.status, 0, ins1.stderr);
+    assert.ok(existsSync(path.join(pluginDir, '.kelin-install.json')));
+    const ins2 = spawnSync('bash', [installer, '--host', 'hermes', '--scope', 'user'], { encoding: 'utf8', env });
+    assert.equal(ins2.status, 0, ins2.stderr);
+
+    // Simulated swap failure leaves existing installation intact
+    const swapFail = spawnSync('bash', [installer, '--host', 'hermes', '--scope', 'user'], {
+      encoding: 'utf8',
+      env: { ...env, KELIN_INSTALL_SIMULATE_SWAP_FAIL: '1' },
+    });
+    assert.notEqual(swapFail.status, 0);
+    assert.ok(existsSync(path.join(pluginDir, 'plugin.yaml')));
+
+    // Simulated uninstall cleanup failure still removes live target and allows clean reinstall
+    const uninstFail = spawnSync('bash', [installer, '--host', 'hermes', '--scope', 'user', '--uninstall'], {
+      encoding: 'utf8',
+      env: { ...env, KELIN_INSTALL_SIMULATE_UNINSTALL_CLEANUP_FAIL: '1' },
+    });
+    assert.notEqual(uninstFail.status, 0);
+    assert.ok(!existsSync(pluginDir));
+    const ins3 = spawnSync('bash', [installer, '--host', 'hermes', '--scope', 'user'], { encoding: 'utf8', env });
+    assert.equal(ins3.status, 0, ins3.stderr);
+    assert.ok(existsSync(pluginDir));
+
+    // Clean uninstall
+    const uninst = spawnSync('bash', [installer, '--host', 'hermes', '--scope', 'user', '--uninstall'], { encoding: 'utf8', env });
+    assert.equal(uninst.status, 0, uninst.stderr);
+    assert.ok(!existsSync(pluginDir));
+
+    // Refuse overwriting foreign directory lacking .kelin-install.json
+    await mkdir(pluginDir, { recursive: true });
+    await writeFile(path.join(pluginDir, 'custom.txt'), 'foreign\n');
+    const foreign = spawnSync('bash', [installer, '--host', 'hermes', '--scope', 'user'], { encoding: 'utf8', env });
+    assert.notEqual(foreign.status, 0);
+    assert.ok(existsSync(path.join(pluginDir, 'custom.txt')));
+    await rm(pluginDir, { recursive: true, force: true });
+
+    // Refuse symlinked HERMES_HOME
+    const realTarget = path.join(base, 'real-hermes');
+    const linkTarget = path.join(base, 'link-hermes');
+    await mkdir(realTarget, { recursive: true });
+    await symlink(realTarget, linkTarget);
+    const symRes = spawnSync('bash', [installer, '--host', 'hermes', '--scope', 'user'], {
+      encoding: 'utf8',
+      env: { ...env, HERMES_HOME: linkTarget },
+    });
+    assert.notEqual(symRes.status, 0);
+
+    // Project scope + subset roundtrip
+    const projInst = spawnSync('bash', [installer, '--host', 'hermes', '--scope', 'project', '--path', proj, '--subset', 'kelin-principles'], {
+      encoding: 'utf8',
+      env,
+    });
+    assert.equal(projInst.status, 0, projInst.stderr);
+    assert.ok(existsSync(path.join(proj, '.hermes', 'skills', 'kelin-principles', 'SKILL.md')));
+    const projUninst = spawnSync('bash', [installer, '--host', 'hermes', '--scope', 'project', '--path', proj, '--uninstall'], {
+      encoding: 'utf8',
+      env,
+    });
+    assert.equal(projUninst.status, 0, projUninst.stderr);
+    assert.ok(!existsSync(path.join(proj, '.hermes', 'skills', 'kelin-principles')));
+
+    // mode.mjs setup --host hermes & prefs.mjs --host hermes
+    const setupRes = spawnSync(process.execPath, [modeScript, 'setup', '--root', proj, '--host', 'hermes'], { encoding: 'utf8', env });
+    assert.equal(setupRes.status, 0, setupRes.stderr);
+    assert.equal(JSON.parse(setupRes.stdout).host, 'hermes');
+
+    const prefsDir = path.join(base, 'prefs');
+    const setPref = spawnSync(process.execPath, [prefsScript, 'set', 'kelin-mode', '--host', 'hermes', '--text', 'prefer-native', '--dir', prefsDir], {
+      encoding: 'utf8',
+      env,
+    });
+    assert.equal(setPref.status, 0, setPref.stderr);
+    const getPref = spawnSync(process.execPath, [prefsScript, 'get', 'kelin-mode', '--host', 'hermes', '--dir', prefsDir], {
+      encoding: 'utf8',
+      env,
+    });
+    assert.equal(getPref.status, 0, getPref.stderr);
+    assert.equal(JSON.parse(getPref.stdout).value, 'prefer-native');
+  } finally {
+    await rm(base, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });
+  }
+});

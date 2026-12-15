@@ -9,6 +9,7 @@ const hostIndex = process.argv.indexOf('--host');
 const hostArg = hostIndex >= 0 ? process.argv[hostIndex + 1] || '' : '';
 const explicitAgy = hostArg === 'antigravity';
 const explicitWb = hostArg === 'workbuddy';
+const explicitHermes = hostArg === 'hermes';
 const VALID_SAFETY = new Set(['off', 'relaxed', 'strict']);
 
 const safetyMode = () => {
@@ -40,13 +41,17 @@ const agyEnvHint =
   !process.env.CLAUDE_PLUGIN_ROOT;
 
 const MODE = safetyMode();
-if (MODE === 'off' && !explicitAgy && !agyEnvHint) process.exit(0);
+if (MODE === 'off' && !explicitAgy && !explicitHermes && !agyEnvHint) process.exit(0);
 
 let raw = '';
 process.stdin.setEncoding('utf8');
 for await (const chunk of process.stdin) raw += chunk;
 
 const invalidExit = () => {
+  if (explicitHermes) {
+    process.stdout.write(JSON.stringify({ decision: MODE === 'off' ? 'allow' : 'deny', reason: MODE === 'off' ? '' : 'invalid hook payload' }));
+    process.exit(0);
+  }
   if (explicitAgy || (!hostArg && agyEnvHint)) agyDefer();
   process.exit(0);
 };
@@ -64,7 +69,8 @@ const isAgy =
   (!hostArg && (Boolean(input.toolCall) || Array.isArray(input.workspacePaths) || agyEnvHint));
 
 if (MODE === 'off') {
-  if (isAgy) agyDefer();
+  if (explicitHermes) process.stdout.write(JSON.stringify({ decision: 'allow', reason: '' }));
+  else if (isAgy) agyDefer();
   process.exit(0);
 }
 
@@ -91,19 +97,21 @@ const containsPath = (parent, child) => {
 };
 
 const nonAgyBaseDir = () =>
-  explicitWb
-    ? process.env.CODEBUDDY_PROJECT_DIR ||
-      process.env.CODEBUDDY_WORKSPACE_ROOT ||
-      process.env.WORKBUDDY_PROJECT_DIR ||
-      eventCwd ||
-      process.cwd()
-    : process.env.ZCODE_PROJECT_DIR ||
-      process.env.CODEBUDDY_PROJECT_DIR ||
-      process.env.CODEBUDDY_WORKSPACE_ROOT ||
-      process.env.WORKBUDDY_PROJECT_DIR ||
-      process.env.CLAUDE_PROJECT_DIR ||
-      eventCwd ||
-      process.cwd();
+  explicitHermes
+    ? eventCwd || process.cwd()
+    : explicitWb
+      ? process.env.CODEBUDDY_PROJECT_DIR ||
+        process.env.CODEBUDDY_WORKSPACE_ROOT ||
+        process.env.WORKBUDDY_PROJECT_DIR ||
+        eventCwd ||
+        process.cwd()
+      : process.env.ZCODE_PROJECT_DIR ||
+        process.env.CODEBUDDY_PROJECT_DIR ||
+        process.env.CODEBUDDY_WORKSPACE_ROOT ||
+        process.env.WORKBUDDY_PROJECT_DIR ||
+        process.env.CLAUDE_PROJECT_DIR ||
+        eventCwd ||
+        process.cwd();
 
 const pickFreezeRoot = (execDir) => {
   if (!isAgy) return nonAgyBaseDir();
@@ -116,7 +124,13 @@ const pickFreezeRoot = (execDir) => {
 
 const resolveExecDir = () => {
   const base = isAgy ? eventCwd || workspaceList[0] || '' : nonAgyBaseDir();
-  const explicitCwd = typeof toolArgs.Cwd === 'string' ? toolArgs.Cwd : typeof toolArgs.cwd === 'string' ? toolArgs.cwd : '';
+  const explicitCwd = typeof toolArgs.Cwd === 'string'
+    ? toolArgs.Cwd
+    : typeof toolArgs.cwd === 'string'
+      ? toolArgs.cwd
+      : typeof toolArgs.workdir === 'string'
+        ? toolArgs.workdir
+        : '';
   if (!explicitCwd) return base;
   if (explicitCwd === '~' || explicitCwd.startsWith('~/')) return path.join(homedir(), explicitCwd.slice(1));
   return path.isAbsolute(explicitCwd) ? explicitCwd : path.resolve(base || process.cwd(), explicitCwd);
@@ -128,7 +142,17 @@ const resolveTarget = (baseDir, target) => {
   return path.isAbsolute(target) ? target : path.resolve(baseDir, target);
 };
 
-const SHELL_TOOLS = new Set(['Bash', 'run_command']);
+const extractPatchTargets = (patchText) => {
+  const targets = [];
+  if (typeof patchText !== 'string' || !patchText) return targets;
+  for (const line of patchText.split(/\r?\n/)) {
+    const match = /^\*\*\*\s+(?:Update File|Add File|Delete File|Move to):\s*(.+)$/.exec(line);
+    if (match && match[1].trim()) targets.push(match[1].trim());
+  }
+  return targets;
+};
+
+const SHELL_TOOLS = new Set(['Bash', 'run_command', 'terminal']);
 const WRITE_TOOLS = new Set([
   'Write',
   'Edit',
@@ -143,6 +167,7 @@ const WRITE_TOOLS = new Set([
   'write_to_file',
   'replace_file_content',
   'multi_replace_file_content',
+  'patch',
 ]);
 
 let result = { decision: 'allow', reason: '' };
@@ -170,12 +195,29 @@ if (SHELL_TOOLS.has(tool)) {
   const base = isAgy ? eventCwd || workspaceList[0] || '' : nonAgyBaseDir();
   const freezeRoot = pickFreezeRoot(base);
   if (freezeRoot) {
-    const filePath = [toolArgs.Path, toolArgs.path, toolArgs.TargetFile, toolArgs.file_path, toolArgs.filePath, toolArgs.notebook_path].find((v) => typeof v === 'string') || '';
-    result = decidePath(freezeRoot, resolveTarget(base || freezeRoot, filePath));
+    const filePath = [toolArgs.Path, toolArgs.path, toolArgs.TargetFile, toolArgs.file_path, toolArgs.filePath, toolArgs.notebook_path].find((v) => typeof v === 'string' && v.trim()) || '';
+    const targets = [...(filePath ? [filePath] : []), ...extractPatchTargets(toolArgs.patch)];
+    if (!targets.length) {
+      result = decidePath(freezeRoot, '');
+    } else {
+      for (const rawTarget of targets) {
+        const guard = decidePath(freezeRoot, resolveTarget(base || freezeRoot, rawTarget));
+        if (guard.decision === 'deny') {
+          result = guard;
+          break;
+        }
+        if (guard.decision === 'ask' && result.decision === 'allow') result = guard;
+      }
+    }
   }
 }
 
 if (result.decision === 'ask' && MODE === 'relaxed') result = { decision: 'allow', reason: '' };
+
+if (explicitHermes) {
+  process.stdout.write(JSON.stringify({ decision: result.decision, reason: result.reason || '' }));
+  process.exit(0);
+}
 
 if (isAgy) {
   if (result.decision === 'deny') {

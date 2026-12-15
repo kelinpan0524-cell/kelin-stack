@@ -1,0 +1,22 @@
+name: kelin-stack
+label: Kelin Stack
+kind: standalone
+version: 0.29.0
+author: Arono
+platforms:
+  - linux
+  - macos
+description: >
+  Cross-host engineering workflow gates for Hermes (stdlib Python + bundled kelin-stack Node scripts).
+  Exposes 4 curated core skills in the prompt, 4 deterministic tools (kelin_mode, kelin_verify,
+  kelin_gate, kelin_skill for all 41 skills on demand), 2 runtime hooks (pre_tool_call safety guard
+  and pre_verify acceptance gate), and the zero-token /kelin status command.
+requires_hermes: ">=0.22.5"
+provides_tools:
+  - kelin_mode
+  - kelin_verify
+  - kelin_gate
+  - kelin_skill
+provides_hooks:
+  - pre_tool_call
+  - pre_verify

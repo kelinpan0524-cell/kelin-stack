@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync, readlinkSync } from 'node:fs';
+import { existsSync, lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const MAX_BUFFER = 64 * 1024 * 1024;
 const isRuntimeKelinPath = (rel) => /^(?:\.kelin\/(?!ci\/))/.test(rel);
@@ -99,4 +100,11 @@ export function computeWorktreeFingerprint(rootDir) {
     statusLines: statusEntries.length,
     files: dirtyFiles,
   };
+}
+
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(path.resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))) {
+  const args = process.argv.slice(2);
+  const rootIdx = args.indexOf('--root');
+  const target = rootIdx >= 0 && args[rootIdx + 1] ? args[rootIdx + 1] : process.cwd();
+  process.stdout.write(`${JSON.stringify(computeWorktreeFingerprint(target))}\n`);
 }

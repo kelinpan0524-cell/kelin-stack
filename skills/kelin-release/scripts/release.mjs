@@ -61,6 +61,9 @@ const marketplaceManifests = ['.codebuddy-plugin/marketplace.json']
       return false;
     }
   });
+const yamlManifests = ['.hermes-plugin/plugin.yaml']
+  .map((rel) => path.join(root, rel))
+  .filter((file) => existsSync(file) && /^version:\s*["']?[0-9]+\.[0-9]+\.[0-9]+["']?\s*$/m.test(readFileSync(file, 'utf8')));
 const parts = current.split('.').map(Number);
 if (parts.length !== 3 || parts.some((part) => !Number.isInteger(part))) {
   console.error(`Unsupported version: ${current}`);
@@ -368,7 +371,7 @@ const plan = {
   lastTag: lastTag || null,
   commits: commits.length,
   commitsPreview: commits.slice(0, 20),
-  manifests: [...withVersion, ...marketplaceManifests].map((file) => path.relative(root, file)),
+  manifests: [...withVersion, ...marketplaceManifests, ...yamlManifests].map((file) => path.relative(root, file)),
   changelog: existsSync(path.join(root, 'CHANGELOG.md')) ? 'update' : 'create',
   clean: status === '',
   gates: {
@@ -437,6 +440,11 @@ for (const file of marketplaceManifests) {
   }
   writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
 }
+for (const file of yamlManifests) {
+  const raw = readFileSync(file, 'utf8');
+  const updated = raw.replace(/^(version:\s*["']?)[0-9]+\.[0-9]+\.[0-9]+(["']?\s*)$/m, `$1${next}$2`);
+  writeFileSync(file, updated);
+}
 steps.push('bump manifests');
 
 const changelog = path.join(root, 'CHANGELOG.md');
@@ -452,7 +460,7 @@ if (existsSync(changelog)) {
 }
 steps.push('write changelog');
 
-const releaseFiles = [...withVersion.map((file) => path.relative(root, file)), ...marketplaceManifests.map((file) => path.relative(root, file)), 'CHANGELOG.md'];
+const releaseFiles = [...withVersion.map((file) => path.relative(root, file)), ...marketplaceManifests.map((file) => path.relative(root, file)), ...yamlManifests.map((file) => path.relative(root, file)), 'CHANGELOG.md'];
 const releaseRepo = parseOriginRepo(git(['remote', 'get-url', 'origin'], true));
 const assertState = (expectedHead, msg) => {
   if (git(['rev-parse', 'HEAD'], true) !== expectedHead || git(['rev-parse', '--abbrev-ref', 'HEAD'], true) !== branch) {
