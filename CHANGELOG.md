@@ -1,5 +1,12 @@
 # Changelog
 
+# 0.28.2（2026-12-14）
+
+将 `kelin-delegate` 调用 Codex CLI 的默认模型与思考深度升级为 **`gpt-6.3-astra` + `max`（最高思考）**：
+
+- **全角色默认升级与可覆写（`delegate.mjs`）**：`buildCodexArgs()` 对 `review` / `critique` / `diagnose` / `implement` 全角色及 `resume` 续接默认传递 `-m gpt-6.3-astra` 与 `-c model_reasoning_effort="max"`；`sandboxFor()` 收口为纯沙箱参数（`-s read-only` / `-s workspace-write`）；新增 `--model` 与 `--reasoning-effort` 临时覆写参数（仅 `codex` runner 可用，带格式防注入校验），并在 `--dry-run` 与正式回包 JSON 中回显实际 `model` 与 `reasoning_effort`。
+- **测试与文档对齐**：更新 [skills/kelin-delegate/tests/delegate.test.mjs](skills/kelin-delegate/tests/delegate.test.mjs)、[skills/kelin-delegate/SKILL.md](skills/kelin-delegate/SKILL.md) 与 [docs/support-matrix.md](docs/support-matrix.md)（补充 `codex-cli 0.177.4` 首轮及跨模型 `resume` 覆写实测结论）。
+
 # 0.28.1（2026-12-07）
 
 放宽 `kelin-deepsearch` 纯只读轻量搜索子代理并发上限至最多 **8 个**，与重型工程子代理预算分轨管理：

@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { attachReviewPolicy, buildCodexArgs, extractVerdict, loadReviewPolicy, parseCliArgs, resolveRole, sandboxFor, ROLES } from '../scripts/delegate.mjs';
+import { attachReviewPolicy, buildCodexArgs, CODEX_DEFAULT_MODEL, CODEX_DEFAULT_REASONING_EFFORT, extractVerdict, loadReviewPolicy, parseCliArgs, resolveRole, sandboxFor, ROLES } from '../scripts/delegate.mjs';
 
 const delegateScript = path.resolve(import.meta.dirname, '..', 'scripts', 'delegate.mjs');
 
@@ -23,7 +23,7 @@ test('resolveRole keeps multi-runner lists for diagnose', () => {
 });
 
 test('sandboxFor enforces read-only per runner', () => {
-  assert.deepEqual(sandboxFor('review', 'codex'), ['-s', 'read-only', '-c', 'model_reasoning_effort="high"']);
+  assert.deepEqual(sandboxFor('review', 'codex'), ['-s', 'read-only']);
   assert.deepEqual(sandboxFor('implement', 'codex'), ['-s', 'workspace-write']);
   assert.deepEqual(sandboxFor('review', 'antigravity'), ['--mode', 'plan']);
   assert.deepEqual(sandboxFor('implement', 'antigravity'), ['--mode', 'accept-edits']);
@@ -33,17 +33,44 @@ test('every role maps to a known access mode', () => {
   for (const mode of Object.values(ROLES)) assert.ok(['read', 'write'].includes(mode));
 });
 
-test('buildCodexArgs inserts -- before prompt on fresh and resumed runs', () => {
+test('buildCodexArgs sets default gpt-6.3-astra + max reasoning across roles, allows override, and inserts -- before prompt', () => {
+  assert.equal(CODEX_DEFAULT_MODEL, 'gpt-6.3-astra');
+  assert.equal(CODEX_DEFAULT_REASONING_EFFORT, 'max');
+
   const fresh = buildCodexArgs({ workspace: '/repo', prompt: '- check', session: null, role: 'review', outFile: '/tmp/o.md' });
+  assert.deepEqual(fresh.slice(0, 10), [
+    'exec', '--skip-git-repo-check',
+    '-m', 'gpt-6.3-astra',
+    '-c', 'model_reasoning_effort="max"',
+    '-s', 'read-only',
+    '-C', '/repo',
+  ]);
   assert.deepEqual(fresh.slice(-4), ['-o', '/tmp/o.md', '--json', '--', '- check'].slice(-4));
   assert.equal(fresh[fresh.length - 2], '--');
   assert.equal(fresh[fresh.length - 1], '- check');
 
+  const impl = buildCodexArgs({ workspace: '/repo', prompt: 'implement', session: null, role: 'implement', outFile: '/tmp/o.md' });
+  assert.deepEqual(impl.slice(0, 10), [
+    'exec', '--skip-git-repo-check',
+    '-m', 'gpt-6.3-astra',
+    '-c', 'model_reasoning_effort="max"',
+    '-s', 'workspace-write',
+    '-C', '/repo',
+  ]);
+
   const resumed = buildCodexArgs({ workspace: '/repo', prompt: '- next', session: 's1', role: 'review', outFile: '/tmp/o.md' });
   assert.ok(resumed.includes('resume'));
+  assert.ok(resumed.indexOf('-m') < resumed.indexOf('resume'));
+  assert.equal(resumed[resumed.indexOf('-m') + 1], 'gpt-6.3-astra');
+  assert.ok(resumed.indexOf('-c') < resumed.indexOf('resume'));
+  assert.equal(resumed[resumed.indexOf('-c') + 1], 'model_reasoning_effort="max"');
   assert.equal(resumed[resumed.indexOf('resume') + 1], 's1');
   assert.equal(resumed[resumed.length - 2], '--');
   assert.equal(resumed[resumed.length - 1], '- next');
+
+  const custom = buildCodexArgs({ workspace: '/repo', prompt: 'ok', session: null, role: 'review', outFile: '/tmp/o.md', model: 'gpt-6.2-sol', reasoningEffort: 'high' });
+  assert.equal(custom[custom.indexOf('-m') + 1], 'gpt-6.2-sol');
+  assert.equal(custom[custom.indexOf('-c') + 1], 'model_reasoning_effort="high"');
 });
 
 test('parseCliArgs handles = values, -- separator, and missing values', () => {
@@ -523,6 +550,87 @@ setTimeout(() => {}, 10000);
     assert.equal(sigPayload.ok, false);
     assert.equal(sigPayload.status, 'ERROR');
     assert.equal(sigPayload.timed_out, true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('codex defaults to gpt-6.3-astra + max reasoning, supports CLI override, and rejects invalid or non-codex overrides', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'kelin-delegate-model-'));
+  const binDir = path.join(dir, 'bin');
+  const workDir = path.join(dir, 'repo');
+  await mkdir(binDir, { recursive: true });
+  await mkdir(workDir, { recursive: true });
+
+  const codexStub = `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const outFile = args[args.indexOf('-o') + 1];
+fs.writeFileSync(outFile, JSON.stringify(args) + '\\nCLEAN');
+console.log(JSON.stringify({ thread_id: 'sess-model-1' }));
+`;
+  const agyGuard = path.join(dir, 'agy-called.txt');
+  const agyStub = `#!/usr/bin/env node
+require('node:fs').writeFileSync(${JSON.stringify(agyGuard)}, 'ran');
+console.log(JSON.stringify({ conversation_id: 'c1', response: 'ok' }));
+`;
+  for (const [name, body] of [['codex', codexStub], ['agy', agyStub]]) {
+    const file = path.join(binDir, name);
+    await writeFile(file, body);
+    await chmod(file, 0o755);
+  }
+  const env = { ...process.env, HOME: dir, PATH: `${binDir}:${process.env.PATH}` };
+
+  try {
+    const dry = spawnSync(
+      process.execPath,
+      [delegateScript, 'run', '--runner', 'codex', '--role', 'implement', '--workspace', workDir, '--prompt', 'hi', '--dry-run'],
+      { env, encoding: 'utf8' },
+    );
+    assert.equal(dry.status, 0, dry.stdout + dry.stderr);
+    const dryJson = JSON.parse(dry.stdout);
+    assert.equal(dryJson.model, 'gpt-6.3-astra');
+    assert.equal(dryJson.reasoning_effort, 'max');
+    assert.deepEqual(dryJson.sandbox, ['-s', 'workspace-write']);
+
+    const defaultRun = spawnSync(
+      process.execPath,
+      [delegateScript, 'run', '--runner', 'codex', '--role', 'review', '--workspace', workDir, '--timeout', '5', '--prompt', 'audit'],
+      { env, encoding: 'utf8' },
+    );
+    assert.equal(defaultRun.status, 0, defaultRun.stdout + defaultRun.stderr);
+    const defaultJson = JSON.parse(defaultRun.stdout);
+    assert.equal(defaultJson.model, 'gpt-6.3-astra');
+    assert.equal(defaultJson.reasoning_effort, 'max');
+    const capturedDefault = JSON.parse(defaultJson.response.split('\n')[0]);
+    assert.equal(capturedDefault[capturedDefault.indexOf('-m') + 1], 'gpt-6.3-astra');
+    assert.equal(capturedDefault[capturedDefault.indexOf('-c') + 1], 'model_reasoning_effort="max"');
+
+    const overrideRun = spawnSync(
+      process.execPath,
+      [delegateScript, 'run', '--runner', 'codex', '--role', 'implement', '--workspace', workDir, '--model', 'gpt-6.2-sol', '--reasoning-effort', 'xhigh', '--timeout', '5', '--prompt', 'build'],
+      { env, encoding: 'utf8' },
+    );
+    assert.equal(overrideRun.status, 0, overrideRun.stdout + overrideRun.stderr);
+    const overrideJson = JSON.parse(overrideRun.stdout);
+    assert.equal(overrideJson.model, 'gpt-6.2-sol');
+    assert.equal(overrideJson.reasoning_effort, 'xhigh');
+    const capturedOverride = JSON.parse(overrideJson.response.split('\n')[0]);
+    assert.equal(capturedOverride[capturedOverride.indexOf('-m') + 1], 'gpt-6.2-sol');
+    assert.equal(capturedOverride[capturedOverride.indexOf('-c') + 1], 'model_reasoning_effort="xhigh"');
+
+    for (const badArgs of [
+      ['run', '--runner', 'codex', '--workspace', workDir, '--model=', '--prompt', 'hi'],
+      ['run', '--runner', 'codex', '--workspace', workDir, '--model=-bad', '--prompt', 'hi'],
+      ['run', '--runner', 'codex', '--workspace', workDir, '--reasoning-effort=high"x', '--prompt', 'hi'],
+      ['run', '--runner', 'antigravity', '--workspace', workDir, '--model', 'gpt-6.3-astra', '--prompt', 'hi'],
+      ['run', '--runner', 'antigravity', '--workspace', workDir, '--reasoning-effort', 'max', '--prompt', 'hi'],
+    ]) {
+      const bad = spawnSync(process.execPath, [delegateScript, ...badArgs], { env, encoding: 'utf8' });
+      assert.notEqual(bad.status, 0, `expected failure for ${JSON.stringify(badArgs)}`);
+      assert.equal(JSON.parse(bad.stdout).ok, false);
+    }
+    assert.equal(spawnSync('test', ['-e', agyGuard]).status, 1, 'antigravity must not execute when codex-only flags are passed');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
