@@ -29,8 +29,8 @@ description: 自动编排整套 kelin-stack：安装后 SessionStart 自动启�
 | 你看到的情况 | 该做什么 | 不该做什么 |
 | --- | --- | --- |
 | 刚装好插件、第一次开仓库 | `mode.mjs setup --root .`（看清清单再 `--apply`） | 不要盲目手写规则或跳过检查 |
-| 只有一个文件、不到 30 分钟 | `kelin-mode light` 或直接改 + `kelin-verify` 快速档 | 不要硬开复杂规划与子代理 |
-| 2-5 个文件、需求清楚 | `kelin-plan` + `kelin-tdd` + `kelin-verify` | 不要开多代理 |
+| 只有一个文件、不到 30 分钟 | `kelin-mode light` 或直接改 + `kelin-verify` 快速档 | 写了轻量计划也要独立复审 |
+| 2-5 个文件、需求清楚 | `kelin-plan` + `kelin-tdd` + `kelin-verify` | 复审一位即可 |
 | 跨模块、动数据、对外接口 | `kelin-mode feature` | 不要跳过 map |
 | 需求模糊 / 只给十几个字 | `kelin-grill` 先问透 + `kelin-goal` 写契约 | 不要边猜边写代码 |
 | 同一问题反复失败 | `kelin-loop`（设上限） | 不要无限重试 |
@@ -66,7 +66,7 @@ plan / refine / verify 三档与 ZCode `/workflow` 选择细节见 [references/r
 | intake | `.kelin/state.json` | `setup` / `route` / `agents-check` |
 | map | `scope.md` 或 `feature-map.json` | `map-check.mjs` |
 | audit | `audit.md`（仅 `audit` 模式） | `audit-check.mjs` |
-| design | `goal.md` + `plan.md`（可选 `plan-gate.json`） | `goal-check`、`check-plan`、`plan-gate` |
+| design | `goal.md` + `plan.md` + `plan-gate.json` | `goal-check`、`check-plan`、`plan-gate` |
 | build | `build.md` | 单测 / `guard-check` / `ratchet-check` |
 | verify | `verify.json` + `acceptance.json`（`VERIFIED` + 指纹） | `run-acceptance.mjs` / `verify-*` |
 | review | `review.md` | `gate-scan.mjs` + `review-check.mjs` |
@@ -83,6 +83,12 @@ node "$SKILL_DIR"/scripts/mode.mjs status --root .
 node "$SKILL_DIR"/scripts/mode.mjs advance --root .
 ```
 
+## 按个人分工执行
+
+`route`、`init`、`status`、`advance` 提示当前环节的 `assignment`，设计阶段还给出 `planReview`。首次看到 `askStagePreferences: true`，按 [kelin-delegate](../kelin-delegate/SKILL.md) 预览分工并一次询问，得到同意才保存。用户可随时查看、调整或重置某个阶段。
+
+每个阶段先看分工，指定外部助手就用 `delegate.mjs run --stage <阶段>`，主助手亲自验证、落盘并推进。当前助手执行时遵守同样的权限和复审规则。若有 `stageError`，先修正配置，禁止猜测执行器。宿主识别不明时为命令传 `--host`。Hermes 的开发任务不派 agy，手动调用要带 `--host hermes`。
+
 ## 策略文件与个人偏好
 
 根目录放 `kelin-policy.json`（`setup --apply` 会自动补默认模板，校验跑 `node "$SKILL_DIR"/scripts/policy-check.mjs kelin-policy.json`），定义 `autonomy.allow/ask`、`paths.writable/forbidden`、`checks.required`、`release`、`budget`。没有该文件时用默认边界，不扩大权限。
@@ -95,7 +101,7 @@ node "$SKILL_DIR"/scripts/mode.mjs advance --root .
 
 - **intake**：`ensure-workflow.mjs` 幂等检查 `AGENTS.md`，读 `kelin-policy.json` 与 `git status`，确定模式与风险；高风险先停。
 - **map**：`kelin-map` 建/更新地图或 `scope.md`，`kelin-blast-radius` 算影响面。
-- **design**：`kelin-goal` + `kelin-plan`（先切最小闭环分批上线，外部底座先跑 10 行真探针；跨模块出设计草图）。**停在这里等确认**，除非已明确授权。
+- **design**：`kelin-goal` + `kelin-plan`（先切最小闭环分批上线，外部底座先跑 10 行真探针；跨模块出设计草图）。所有档位先按 `kelin-plan` 做独立复审，只剩 P2/P3 就放行。未获实施授权仍需等确认。
 - **build**：`kelin-tdd` 红-绿-重构，修 bug 加 `kelin-guard`；每单元提交加当前宿主前缀，写 `build.md`。
 - **verify**：写 `verify.json`，`run-acceptance.mjs` 产出绑定工作树指纹的 `acceptance.json`；有本地 `verify-*` 时优先执行。任何失败回 build。
 - **review**：`kelin-review` 自审 + `gate-scan.mjs`；常态 2 轮、收敛可定点复验（最多 4 轮，二审起只核未关闭项、修复 diff 与直接回归），打转或要决策立刻停下由人拍板。

@@ -173,14 +173,14 @@ process.stdout.write('zcode-ok:stdin=' + stdinBytes.length);
     const codexJson = JSON.parse(codexRes.stdout);
     assert.equal(codexJson.status, 'SUCCESS');
     assert.equal(codexJson.session_id, 'sess-codex-1');
-    assert.equal(codexJson.response, 'ok:- review diff:stdin=0');
+    assert.match(codexJson.response, /^ok:- review diff\n.*P2.*P3.*放行.*:stdin=0$/s);
 
     const resumeRes = await runWithOpenStdin(
       ['run', '--runner', 'codex', '--role', 'review', '--workspace', workDir, '--session', 'sess-codex-1', '--timeout', '2', '--prompt', '- round 2'],
       env,
     );
     assert.equal(resumeRes.code, 0, resumeRes.stdout + resumeRes.stderr);
-    assert.equal(JSON.parse(resumeRes.stdout).response, 'ok:- round 2:stdin=0');
+    assert.match(JSON.parse(resumeRes.stdout).response, /^ok:- round 2\n.*未关闭.*直接回归.*:stdin=0$/s);
 
     const agyRes = await runWithOpenStdin(
       ['run', '--runner', 'antigravity', '--role', 'review', '--workspace', workDir, '--timeout', '2', '--prompt', '- check'],
@@ -379,6 +379,19 @@ console.log(JSON.stringify({ thread_id: 'sess-pol-1' }));
     assert.equal(freshJson.verdict, 'CLEAN');
     assert.match(freshJson.response, /PROMPT=- review/);
     assert.match(freshJson.response, /免拦：本地演示脚本/);
+    assert.match(freshJson.response, /P2.*P3.*放行/);
+
+    const critique = spawnSync(
+      process.execPath,
+      [delegateScript, 'run', '--runner', 'codex', '--role', 'critique', '--workspace', workDir, '--timeout', '5', '--prompt', 'review plan'],
+      { env, encoding: 'utf8' },
+    );
+    assert.equal(critique.status, 0, critique.stdout + critique.stderr);
+    const plan = JSON.parse(critique.stdout);
+    assert.equal(plan.review_policy_injected, true);
+    assert.match(plan.response, /免拦：本地演示脚本/);
+    assert.match(plan.response, /P0.*P1.*触发.*后果.*证据/);
+    assert.match(plan.response, /P2.*P3.*放行/);
 
     const resumed = spawnSync(
       process.execPath,
@@ -387,6 +400,7 @@ console.log(JSON.stringify({ thread_id: 'sess-pol-1' }));
     );
     assert.equal(resumed.status, 0, resumed.stdout + resumed.stderr);
     assert.doesNotMatch(JSON.parse(resumed.stdout).response, /免拦：本地演示脚本/);
+    assert.match(JSON.parse(resumed.stdout).response, /未关闭.*直接回归/);
 
     const optedOut = spawnSync(
       process.execPath,
@@ -555,7 +569,7 @@ setTimeout(() => {}, 10000);
   }
 });
 
-test('codex defaults to gpt-6.3-astra + max reasoning, supports CLI override, and rejects invalid or non-codex overrides', async () => {
+test('codex defaults to gpt-6.3-astra + max reasoning, supports CLI override, and rejects invalid model and effort overrides', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'kelin-delegate-model-'));
   const binDir = path.join(dir, 'bin');
   const workDir = path.join(dir, 'repo');
@@ -616,6 +630,7 @@ console.log(JSON.stringify({ conversation_id: 'c1', response: 'ok' }));
     assert.equal(overrideJson.model, 'gpt-6.2-sol');
     assert.equal(overrideJson.reasoning_effort, 'xhigh');
     const capturedOverride = JSON.parse(overrideJson.response.split('\n')[0]);
+    assert.equal(capturedOverride.at(-1), 'build');
     assert.equal(capturedOverride[capturedOverride.indexOf('-m') + 1], 'gpt-6.2-sol');
     assert.equal(capturedOverride[capturedOverride.indexOf('-c') + 1], 'model_reasoning_effort="xhigh"');
 
@@ -623,14 +638,14 @@ console.log(JSON.stringify({ conversation_id: 'c1', response: 'ok' }));
       ['run', '--runner', 'codex', '--workspace', workDir, '--model=', '--prompt', 'hi'],
       ['run', '--runner', 'codex', '--workspace', workDir, '--model=-bad', '--prompt', 'hi'],
       ['run', '--runner', 'codex', '--workspace', workDir, '--reasoning-effort=high"x', '--prompt', 'hi'],
-      ['run', '--runner', 'antigravity', '--workspace', workDir, '--model', 'gpt-6.3-astra', '--prompt', 'hi'],
-      ['run', '--runner', 'antigravity', '--workspace', workDir, '--reasoning-effort', 'max', '--prompt', 'hi'],
+      ['run', '--runner', 'antigravity', '--workspace', workDir, '--model', '-bad', '--prompt', 'hi'],
+      ['run', '--runner', 'antigravity', '--workspace', workDir, '--reasoning-effort', 'invalid', '--prompt', 'hi'],
     ]) {
       const bad = spawnSync(process.execPath, [delegateScript, ...badArgs], { env, encoding: 'utf8' });
       assert.notEqual(bad.status, 0, `expected failure for ${JSON.stringify(badArgs)}`);
       assert.equal(JSON.parse(bad.stdout).ok, false);
     }
-    assert.equal(spawnSync('test', ['-e', agyGuard]).status, 1, 'antigravity must not execute when codex-only flags are passed');
+    assert.equal(spawnSync('test', ['-e', agyGuard]).status, 1, 'antigravity must not execute when invalid flags are passed');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

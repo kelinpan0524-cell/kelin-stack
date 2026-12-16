@@ -15,7 +15,7 @@ description: 非平凡任务开工前的规划：复述目标与验收标准、�
 - 需求里有“优化”“重构”“支持一下”这类模糊词，或你不确定验收标准；
 - 上次类似任务的结论是“做完发现方向错了”。
 
-小修小补（改文案、调样式、单行 bug）不用走这套。做软件/功能/系统（有用户、权限、上传导出）时先读 `kelin-product` 定边界与性能预算。
+单文件小修可以不写计划。一旦写了计划，轻量档、修 bug 和单独调用 `kelin-plan` 都要做独立复审。做软件/功能/系统（有用户、权限、上传导出）时先读 `kelin-product` 定边界与性能预算。
 
 ## 计划的三档
 
@@ -25,7 +25,7 @@ description: 非平凡任务开工前的规划：复述目标与验收标准、�
 | 标准 | 跨文件 | 下面这套完整模板 |
 | 完整 | 跨模块、动数据、对外接口 | 标准 + 设计草图 + 影响面 + 决策记录 |
 
-先用轻量，不够再加。检查结构完整与依赖无环：
+按计划档位选一条命令检查结构和依赖。用 `kelin-mode` 时把路径换成 `.kelin/plan.md`。
 
 ```sh
 node "$SKILL_DIR"/scripts/check-plan.mjs plan.md
@@ -82,9 +82,9 @@ node "$SKILL_DIR"/scripts/check-plan.mjs plan.md --level light
 | 范围复用 | 修改导出模块与弹窗视图 | 复用弹窗组件；改调度器传中止信号；**本期不做**断点续传 |
 | 验证 | 运行测试确保通过 | 局部快测 + 真实取消端到端命令与结果 |
 
-### 6. 停下来
+### 6. 先复审，再按授权继续
 
-除非用户已明确授权“直接做”，否则给用户看并等确认。
+执行下方的[独立复审](#每份计划都要独立复审)。用户已说“直接做”也要过复审。未获实施授权时，展示计划和复审结论后等用户确认。
 
 ## 设计草图（完整档必做）
 
@@ -92,19 +92,35 @@ node "$SKILL_DIR"/scripts/check-plan.mjs plan.md --level light
 
 先用 [references/design-red-flags.md](references/design-red-flags.md) 过 8 条 AI 设计红旗（薄模块、信息泄漏、按执行顺序拆、直通、所有权分裂、两套做法、内部可导、手工同步清单），再独立写 2 个不同候选（模板：[templates/candidates.md](templates/candidates.md)），用 `kelin-reviewer` 交叉评分后推荐，停在草图等确认。
 
-## 计划评审门（feature / legacy）
+## 每份计划都要独立复审
 
-跨模块或动数据/权限的计划，写完后过两道镜头再开工：1. **产品镜头**（值不值得做、最小范围）；2. **工程镜头**（类型边界、失败模式、测试与回滚）。
-
-- 最多 2 个子代理；`budget.mjs` 的 `maxAgents < 2` 时由主代理自己做；
-- 只把需要人拍板的项交给用户；每道镜头必须写非空 `summary`/`verdict`，并绑定 `plan.md` 的 `planHash`；
-- 校验命令：
+1. 在项目根目录运行 `node "$SKILL_DIR"/../kelin-delegate/scripts/stages.mjs show`。若 `askStagePreferences` 为 true，按 `kelin-delegate` 首次询问。按个人的 `plan-review` 分工派给独立 AI，默认优先 Codex。选 `host` 时开全新只读子代理。写计划的助手不得自签。
+2. 一位审查者一次看完 `product`（目标、范围、验收）和 `engineering`（可行性、风险、验证与回滚）。先按上文检查计划，保留送审时的 `planHash` 以识别版本。外部委托前确认不含敏感数据。下面以 `kelin-mode` 的 `.kelin/` 目录为例，单独使用时换成实际路径。
 
 ```sh
-node "$SKILL_DIR"/scripts/plan-gate.mjs plan-gate.json --plan plan.md --require-resolved
+node "$SKILL_DIR"/../kelin-delegate/scripts/delegate.mjs run --stage plan-review \
+  --workspace "$PWD" --prompt '只读复审 .kelin/plan.md，不再派工。返回原文 SHA-256 作为 planHash，另给 decisions 和 lenses 数组。对 product、engineering 分别填 name、reviewer、summary、verdict (approved 或 changes-requested) 和 findings 数组。每项发现注明 severity，只有含 trigger、impact、evidence 的 P0/P1 才阻塞。'
 ```
 
-有 `pending` 决策、空镜头或 `planHash` 过期就退出 1，不要进 build。修 bug、单文件、文案改动跳过这道门。
+3. 核对真实回复和送审版本，将审查者返回的 JSON 保存到计划旁的 `plan-gate.json`。每项结论都须有非空 `summary`。下例的 `planHash` 要换成被审原文的 64 位哈希值。`reviewer` 按实际来源填 `codex`、`antigravity` 或 `subagent`。缺审、超时、空回复、失败或版本不符都不能签字。可换另一位独立 AI 完成复审，没人可审就停下说明。
+
+```json
+{
+  "planHash": "REPLACE_WITH_REVIEWED_SHA256",
+  "lenses": [
+    {"name":"product","reviewer":"codex","summary":"Scope matches the request","verdict":"approved","findings":[]},
+    {"name":"engineering","reviewer":"codex","summary":"Rollback is covered","verdict":"approved","findings":[{"severity":"P3","summary":"Shorten the test name"}]}
+  ],
+  "decisions":[]
+}
+```
+
+4. `findings` 只列未关闭项。P0/P1 必须有可达的 `trigger`、实际严重后果 `impact` 和可核验的 `evidence`，即使写了 `approved` 也要拦下。未经证实的推测留作建议。**只有 P2/P3 就记录后放行**，即使审查者写了 `changes-requested`，也不为小问题返工、再审或向用户要决定。真正需要人拍板的事才放进 `decisions`，有 `pending` 时等决定。
+5. 运行校验，退出码为 0 才能继续。同一份计划沿用有效回执。计划改过须复审新版，不能只替换哈希。从第二轮起只核对未关闭的阻塞项、修改及直接影响，轮次上限见 `kelin-review`。
+
+```sh
+node "$SKILL_DIR"/scripts/plan-gate.mjs .kelin/plan-gate.json --plan .kelin/plan.md --require-resolved
+```
 
 ## 反模式
 
@@ -117,6 +133,6 @@ node "$SKILL_DIR"/scripts/plan-gate.mjs plan-gate.json --plan plan.md --require-
 
 | 下一步 | 去哪 |
 | --- | --- |
-| 方案确认，开始实现 | `kelin-mode` build 阶段（`kelin-tdd`） |
+| 独立复审通过且已获实施授权 | `kelin-mode` build 阶段（`kelin-tdd`） |
 | 需求模糊 / 专家视角缺口 | `kelin-grill` 或 `kelin-goal` 先收敛 |
 | 原因不明的故障 | `kelin-correctness` 定位根因 |

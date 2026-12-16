@@ -8,7 +8,7 @@ SessionStart 会把这份路由注入会话。用户不需要点名 skill；按�
 | --- | --- | --- |
 | intake | `kelin-agents`（AGENTS.md 缺失或超长时）、`kelin-mode init` | 高风险/动数据先停 |
 | map | `kelin-map`；小改只写 `scope.md` | 单文件小修跳过 |
-| design | `kelin-goal`、`kelin-plan`；产品类加 `kelin-product`；跨模块时 `kelin-plan` 的设计草图（双候选）、`kelin-blast-radius`；有性能目标加 `kelin-benchmark` 预算 | 需求不清先回 goal |
+| design | `kelin-goal`、`kelin-plan`；产品类加 `kelin-product`；跨模块时 `kelin-plan` 的设计草图（双候选）、`kelin-blast-radius`；有性能目标加 `kelin-benchmark` 预算 | 每份计划按 `kelin-delegate` 的 `plan-review` 独立复审，非阻塞建议放行 |
 | build | `kelin-tdd`；修 bug 加 `kelin-guard`；高风险改动先 `kelin-safety` 冻结范围；正确性存疑加 `kelin-correctness` | 不并行跑构建和测试 |
 | verify | `kelin-verify`；项目有 `.zcode/skills/verify-*` 或 `.agents/skills/verify-*` 时优先 `kelin-verify-app` 生成的本地 skill；有性能数字加 `kelin-benchmark`；收尾跑 `kelin-health` | 任何一条失败回 build |
 | review | `kelin-review`（门禁扫描 + 对抗审查）；必要时 `kelin-reviewer`；审完 `review-check --write` | P0/P1 清零才前进 |
@@ -28,7 +28,7 @@ SessionStart 会把这份路由注入会话。用户不需要点名 skill；按�
 
 ## plan / refine / verify 决策规则
 
-- **何时 plan**：跨文件、跨模块、动数据/权限/对外接口、或同类任务曾返工；产品类先 `kelin-product` 再 `kelin-plan`。单文件可逆小改跳过。
+- **何时 plan**：跨文件、跨模块、动数据/权限/对外接口、或同类任务曾返工；产品类先 `kelin-product` 再 `kelin-plan`。单文件可逆小改可不写计划。写了计划就必须复审，包括 light 和 fix。
 - **何时 refine**：`verify` 过后 diff > 100 行，或新增了抽象/依赖/死代码；紧急修复/纯配置/<20 行跳过。
 - **verify 三档**：快速（文案/单文件：1 条命令或截图）、标准（`acceptance.json` + 边界矩阵）、严格（钱/权限/迁移/对外接口：标准 + 差分/变异）。
 - **verify 覆盖改动路径**：verify 阶段固定跑 `node "$SKILL_DIR"/../kelin-map/scripts/map-check.mjs feature-map.json --changed-from <base> --verify .kelin/verify.json --write`，退出非 0（unmapped、`missing` 非空或显式 `--verify` 文件缺失）不得 advance；`--write` 把命中的 feature 清单落到 `.kelin/changed-features.json`，`mode.mjs advance` 存在该文件时逐项复核 verify.json 的**非 skipped** `checks[].feature` 声明，缺任何一项拒绝推进并报出缺失 feature（没有该文件时行为不变）。无法覆盖的 feature 在 verify.json 对应检查上写 `skipReason` 申报（此时验收判 INCONCLUSIVE，不算通过）；`matched` 里的 verify 是核验要求原文，不是命令。

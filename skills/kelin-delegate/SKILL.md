@@ -1,6 +1,6 @@
 ---
 name: kelin-delegate
-description: 把边界清楚的单次任务委托给外部 CLI（codex、antigravity、zcode 无头），带回结构化结果并能续接追问；按角色记忆交给谁（review 审查、critique 挑刺、diagnose 会诊、implement 实现），读类角色强制只读沙箱。用户说“交给 codex 审”“让另一个模型看看”“双模型会诊”“委托实现”时使用。
+description: 把边界清楚的单次任务委托给外部 CLI（codex、antigravity、zcode 无头），带回结构化结果并能续接追问；可按个人、宿主和阶段设置助手、模型、思考强度与时限，按角色记忆交给谁（review 审查、critique 挑刺、diagnose 会诊、implement 实现），读类角色强制只读沙箱。用户说“交给 codex 审”“让另一个模型看看”“双模型会诊”“委托实现”时使用。
 ---
 
 > 命令里的 `$SKILL_DIR` 指本 Skill 所在目录的绝对路径，执行前先替换成实际路径。
@@ -8,6 +8,25 @@ description: 把边界清楚的单次任务委托给外部 CLI（codex、antigra
 # 委托
 
 一次委托一个边界清楚的任务。任务文本会发给所选 CLI 的模型服务商并可能产生费用——**密钥、凭据、客户数据不进提示词**。**外部 agent 的自报结果不是证据**：调用方负责检查工作区有没有越界改动、跑真实验证。
+
+## 第一次怎么问，以后怎么改
+
+在开始任务前看 `kelin-mode` 的 `askStagePreferences`，单独使用时运行下方 `show`。为 true 时先展示本机可用助手和建议分工，用一句话询问是否采用、修改或暂用默认。举例，“计划复审和交付审查交给 Codex，其余我来做。按这个分工保存吗？” 按实际预览提问，别重复问每个环节。用户确认后先改指定项，再执行 `accept`。未同意保存就不写入，同一任务不反复问。之后用户随时能说“只把复审改成高思考”“看看我的分工”“恢复开发默认设置”。复盘发现问题时给调整建议，经同意再保存。
+
+```sh
+node "$SKILL_DIR"/scripts/delegate.mjs onboard --scan
+node "$SKILL_DIR"/scripts/stages.mjs show
+node "$SKILL_DIR"/scripts/stages.mjs set plan-review --runner codex --model gpt-6.3-astra --reasoning-effort max
+node "$SKILL_DIR"/scripts/stages.mjs set build --runner antigravity --timeout 3600
+node "$SKILL_DIR"/scripts/stages.mjs accept
+node "$SKILL_DIR"/scripts/stages.mjs set review --host workbuddy --runner codex --reasoning-effort high
+node "$SKILL_DIR"/scripts/stages.mjs reset review --host workbuddy
+```
+
+- 每个人的分工只存自己电脑的 `~/.kelin/delegate.json`。不加 `--host` 修改通用分工，加上它只改指定宿主（codex、antigravity、hermes、workbuddy、zcode）。`show` 展示使用中的选择。当次明确指定优先，其次是宿主单独设置、个人通用设置、原有对应角色和默认值。切换助手会清空旧助手的专用参数。重置某一项不影响其他阶段。不要把个人设置写进项目或复制给别人。
+- `show` 列出全部阶段。`design` 写计划，`plan-review` 独立复审计划，`review` 审交付。计划复审和交付审查默认 Codex，保留旧的 critique、review、implement 分工。新用户其余环节默认由当前助手处理。可选 `host`、`codex`、`antigravity`，仅可写阶段还能选 `zcode`。Hermes 开发不派给 agy，统一由 Hermes 接回。Hermes 里手动调用命令要带 `--host hermes`。
+- 每次开工或续做先读当前 `assignment` 和 `planReview`，按 `delegate.mjs run --stage <阶段> --workspace "$PWD" --prompt "任务和边界"` 派工，必要时显式带 `--host`。先用 `--dry-run` 核对参数。外部只读任务由主助手核实回包、写入产物，验证与发布授权照常检查。选择当前助手复审时，须开独立只读子代理，作者不自签。
+- Codex 和 agy 支持模型与思考强度，按所选模型实际支持的档位设置。当前助手沿用自身模型。阶段分工不授予外发敏感资料、花钱、写生产或发布的权限。
 
 ## 四个角色
 
@@ -18,7 +37,7 @@ description: 把边界清楚的单次任务委托给外部 CLI（codex、antigra
 | `diagnose` | 疑难会诊，可配双路各出一份 | 只读 |
 | `implement` | 按已确认方案实现 | 可写（codex workspace-write；agy accept-edits） |
 
-角色交给谁存在 `~/.kelin/delegate.json`（与 `~/.kelin/preferences.md` 分工：前者只管角色路由，后者是通用偏好）。用户说“以后 review 都交给 codex”时保存：
+角色交给谁存在 `~/.kelin/delegate.json`（与 `~/.kelin/preferences.md` 分工：前者保存角色和阶段分工，后者是通用偏好）。用户说“以后 review 都交给 codex”时保存：
 
 ```sh
 node "$SKILL_DIR"/scripts/delegate.mjs config --set-role review=codex
@@ -34,12 +53,12 @@ node "$SKILL_DIR"/scripts/delegate.mjs onboard --scan   # 看本机装了哪些 
 ```
 
 - 输出固定 JSON：`status / runner / session_id / resumable / workspace_dirty_after / response`（`role=review` 额外返回从完整未截断输出提取的 `verdict: CLEAN | FINDINGS | MISSING`；`runner=codex` 额外回显实际使用的 `model` 与 `reasoning_effort`）；
-- `codex` runner 全部角色（含 `resume` 续接）默认显式传递 `-m gpt-6.3-astra` 与 `-c model_reasoning_effort="max"`；需要临时覆写时传 `--model <模型>` / `--reasoning-effort <档位>`（仅 `codex` runner 支持）；
-- `role=review` 首轮调用时，若存在仓库审查契约 `REVIEW.md`，`delegate.mjs` 自动将其附在提示词末尾以减少假想边界争论：Git 仓库默认只读取基线分支（`origin/main`/`main` 或 `--review-policy-ref`）中的权威版本，防止待审分支篡改自己的审查口径；需显式使用工作区未合入版本时加 `--allow-worktree-review-policy`；续接会话（`--session`）不重复注入，传 `--no-review-policy` 可关闭；
+- `codex` runner 全部角色（含 `resume` 续接）默认显式传递 `-m gpt-6.3-astra` 与 `-c model_reasoning_effort="max"`；需要临时覆写时传 `--model <模型>` / `--reasoning-effort <档位>`，agy 对应 `--model` 和 `--effort`；
+- `review` 和 `critique` 都要求只拦已证实的 P0/P1，仅有 P2/P3 立即放行。首轮调用时，若存在仓库审查契约 `REVIEW.md`，`delegate.mjs` 自动将其附在提示词末尾以减少假想边界争论：Git 仓库默认只读取基线分支（`origin/main`/`main` 或 `--review-policy-ref`）中的权威版本，防止待审分支篡改自己的审查口径；需显式使用工作区未合入版本时加 `--allow-worktree-review-policy`；续接会话（`--session`）不重复注入，传 `--no-review-policy` 可关闭；
 - `NEEDS_ROLE_CHOICE`（退出码 12）：这个角色还没选过，把 candidates 给用户看、问一次再存；
-- `USE_HOST`（退出码 13）：偏好是当前宿主自己做——改用本宿主的全新只读子代理，不调外部 CLI；
+- `USE_HOST`（退出码 13）：由当前助手处理。复审须另开独立只读子代理；
 - 读类角色回来后核对 `workspace_dirty_after` 为空（自己落的 `.kelin-delegate-last.md` 除外）；有越界改动按红线处理；
-- zcode 无头无法强制只读，读类角色不建议配它（配置了会带 warning note）。
+- zcode 无头无法强制只读，读类角色拒绝使用它。
 
 ## 续接
 
@@ -55,9 +74,11 @@ codex 与 antigravity 都支持续接（实测）；zcode 不支持，`resumable
 
 委托 `review` 须写明口径：只拦有可达触发、后果与证据的真实 P0/P1（纯假设与风格归 P2/P3）；常态 2 轮、收敛可定点复验至多 4 轮，复审只带上轮未关闭项、修复 diff 对比范围与验证证据（核对关闭情况及补丁直接回归，禁重扫全仓新挖坑）。
 
-委托审查的输出契约追加末行裁决：报告最后一行必须是机器可读裁决——无发现写 `CLEAN`、有发现写 `FINDINGS`；末行缺失或为空 = 审查失败，按 `kelin-review` 的"审查失败显性化"处理，禁止解读为"无发现"。`delegate.mjs` 在截断长 `response` 之前即从完整原文末尾提取结构化 `verdict` 字段（`CLEAN` / `FINDINGS` / `MISSING`），同时保留头部与尾部，末行裁决不会被截掉。
+代码审查（`--role review`）的输出契约追加末行裁决：报告最后一行必须是机器可读裁决——无发现写 `CLEAN`、有发现写 `FINDINGS`；末行缺失或为空 = 审查失败，按 `kelin-review` 的"审查失败显性化"处理，禁止解读为"无发现"。`delegate.mjs` 在截断长 `response` 之前即从完整原文末尾提取结构化 `verdict` 字段（`CLEAN` / `FINDINGS` / `MISSING`），同时保留头部与尾部，末行裁决不会被截掉。
 
-委托命令必须显式带超时参数（`delegate.mjs run --timeout <秒>`）；超时或空输出按显性失败处理，给出可诊断信息（退出码、日志尾部），不得当"审查通过"。
+每次委托都有时限。agy 开发默认 60 分钟，只读检查 30 分钟，其他外部助手 10 分钟。可按阶段调整，临时用 `--timeout <秒>` 覆盖。上层执行器也要允许这段时间，长任务转后台等待。不要用短轮询时间替代任务时限。
+
+agy 超时、报错、无效回包或空回复都算失败。查看 `timed_out`、退出码和去敏后的错误，先核对实际改动和旧任务是否停止，避免重复执行。只补做未完成部分。审查失败不能签通过回执。
 
 ## 下游衔接
 
