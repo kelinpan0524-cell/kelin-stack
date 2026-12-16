@@ -4,6 +4,10 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const requiredLenses = ['product', 'engineering'];
+const independentReviewers = ['codex', 'subagent', 'antigravity'];
+const hasText = (value) => typeof value === 'string' && value.trim().length > 0;
+
 export function validatePlanGate(spec, { baseDir = process.cwd(), planFile = '', requireResolved = false } = {}) {
   const problems = [];
   const add = (code, detail) => problems.push({ code, detail });
@@ -18,7 +22,6 @@ export function validatePlanGate(spec, { baseDir = process.cwd(), planFile = '',
   else if (lenses.length < 2) add('missing-lenses', 'at least two review lenses are required');
   if (!Array.isArray(spec.decisions)) add('invalid-decisions', 'decisions must be an array');
 
-  const fmt = (v) => (typeof v === 'string' ? v : JSON.stringify(v) ?? typeof v);
   const names = new Set();
   for (const [idx, lens] of lenses.entries()) {
     if (!lens || typeof lens !== 'object' || Array.isArray(lens)) {
@@ -30,21 +33,32 @@ export function validatePlanGate(spec, { baseDir = process.cwd(), planFile = '',
     if (!name) add('lens-name', `lenses[${idx}]: lens without name`);
     else if (names.has(name)) add('duplicate-lens', name);
     if (name) names.add(name);
-    if (typeof lens.reviewer !== 'string' || !['self', 'subagent'].includes(lens.reviewer)) {
-      add('lens-reviewer', `${label}: reviewer must be self or subagent`);
+    const needsIndependent = requireResolved && requiredLenses.includes(name);
+    if (!independentReviewers.includes(lens.reviewer) && (needsIndependent || lens.reviewer !== 'self')) {
+      add('lens-reviewer', `${label}: use an independent reviewer (codex, subagent or antigravity)`);
     }
+    const findings = Array.isArray(lens.findings) ? lens.findings : [];
     if (!Array.isArray(lens.findings)) add('lens-findings', `${label}: findings must be an array`);
-    if (requireResolved) {
-      const hasSummary = typeof lens.summary === 'string' && lens.summary.trim().length > 0;
-      if (!hasSummary) {
-        add('empty-lens-review', `${label}: provide non-empty summary`);
+    for (const [i, finding] of findings.entries()) {
+      const at = `${label}.findings[${i}]`;
+      if (!['P0', 'P1', 'P2', 'P3'].includes(finding?.severity)) {
+        add('invalid-finding', `${at}: severity must be P0, P1, P2 or P3`);
+      } else if (finding.severity === 'P0' || finding.severity === 'P1') {
+        if (![finding.trigger, finding.impact, finding.evidence].every(hasText)) {
+          add('invalid-finding', `${at}: provide trigger, impact and evidence`);
+        } else if (requireResolved) {
+          add('blocking-finding', `${at}: unresolved ${finding.severity}`);
+        }
       }
-      if (lens.verdict !== 'approved') {
-        add('lens-not-approved', `${label}: verdict must be approved (got ${fmt(lens.verdict ?? 'missing')})`);
+    }
+    if (requireResolved) {
+      if (!hasText(lens.summary)) add('empty-lens-review', `${label}: provide non-empty summary`);
+      if (lens.verdict !== 'approved' && !(lens.verdict === 'changes-requested' && findings.length)) {
+        add('lens-not-approved', `${label}: expected approved or changes-requested with findings`);
       }
     }
   }
-  for (const required of ['product', 'engineering']) {
+  for (const required of requiredLenses) {
     if (!names.has(required)) add('missing-lens', required);
   }
 

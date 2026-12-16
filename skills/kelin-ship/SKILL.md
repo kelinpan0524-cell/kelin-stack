@@ -81,7 +81,7 @@ node "$SKILL_DIR"/scripts/merge-lane.mjs --root . --base origin/main
 | 车道 | 机器判定条件（`merge-lane.mjs`） | 放行门槛 |
 | --- | --- | --- |
 | **快车道（`fast`）** | 仅 1–2 个文件、总改动 < 50 行、无二进制 diff、未碰高危路径且 `gate-scan` 0 未解释放宽 | 满足基础五条（CI 全绿且用例只增不减、本地自验通过、PR 写明回滚、非 Dependabot、`gate-scan` 干净）即可合入；深度跨模型审查可合后并行跑，发现真实缺陷发轻量 fix-forward 小 PR |
-| **严车道（`strict`）** | 任一命中：≥ 3 文件、≥ 50 行、含二进制 diff、`gate-scan` 有发现，或触碰高危路径（`.github/**` / CI / 门禁脚本 / `REVIEW.md` / `install.sh` / 鉴权与权限 / 支付 / SQL 与迁移 / 生产部署与锁文件 / 密钥与数据表） | 全部六条硬门全过：基础五条 + 必须完成跨模型独立审查（`CLEAN` 且主裁裁决）且 `kelin-review` 回执为 `CURRENT`、P0/P1 = 0 |
+| **严车道（`strict`）** | 任一命中：≥ 3 文件、≥ 50 行、含二进制 diff、`gate-scan` 有发现，或触碰高危路径（`.github/**` / CI / 门禁脚本 / `REVIEW.md` / `install.sh` / 鉴权与权限 / 支付 / SQL 与迁移 / 生产部署与锁文件 / 密钥与数据表） | 全部六条硬门全过：基础五条 + 必须完成跨模型独立审查（`CLEAN` 或 `FINDINGS`，主裁核实无未关闭 P0/P1 即放行）且 `kelin-review` 回执为 `CURRENT`、P0/P1 = 0 |
 
 以下六条（快车道可跳过第 2 条的跨模型阻塞等待，严车道必须全满足）：
 

@@ -71,6 +71,17 @@ const artifact = async (root, name, body = 'x\n') => {
   await writeFile(path.join(root, '.kelin', name), body);
 };
 
+const writeReviewedPlan = async (root, plan) => {
+  await artifact(root, 'plan.md', plan);
+  await artifact(root, 'plan-gate.json', JSON.stringify({
+    planHash: createHash('sha256').update(plan).digest('hex'),
+    lenses: ['product', 'engineering'].map((name) => ({
+      name, reviewer: 'subagent', summary: name + ' checked', verdict: 'approved', findings: [],
+    })),
+    decisions: [],
+  }));
+};
+
 const writeValidAcceptance = async (root) => {
   await mkdir(path.join(root, '.kelin'), { recursive: true });
   const verifyFile = path.join(root, '.kelin', 'verify.json');
@@ -100,7 +111,7 @@ test('mode walks every phase and enforces real artifact gates', async () => {
   await artifact(root, 'goal.md', validGoal);
   await artifact(root, 'plan.md', 'no headings bypass attempt\n');
   assert.equal(run(['advance'], root).code, 1, 'headingless plan.md must be blocked');
-  await artifact(root, 'plan.md', validStandardPlan);
+  await writeReviewedPlan(root, validStandardPlan);
   assert.equal(run(['advance'], root).code, 0);
 
   assert.equal(run(['advance'], root).code, 1);
@@ -160,13 +171,43 @@ test('legacy mode requires a feature map instead of scope', async () => {
   assert.equal(run(['advance'], root).code, 0);
 });
 
-test('light mode skips map and review', async () => {
+test('every design requires independent plan review before build', async (t) => {
+  for (const mode of ['light', 'fix', 'feature', 'legacy']) {
+    await t.test(mode, async () => {
+      const root = await mkdtemp(path.join(tmpdir(), 'kelin-design-'));
+      assert.equal(run(['init', '--mode', mode], root).code, 0);
+      assert.equal(run(['advance'], root).code, 0);
+      if (mode === 'legacy') {
+        await mkdir(path.join(root, 'src'));
+        await writeFile(path.join(root, 'src', 'a.mjs'), 'export const a = 1;');
+        await artifact(root, 'feature-map.json', JSON.stringify({
+          roots: ['src'], owners: [{ pattern: 'src/**', feature: 'core', verify: 'node --test' }], nonRuntime: [],
+        }));
+      } else if (mode !== 'light') await artifact(root, 'scope.md', 'src/a.mjs');
+      if (mode !== 'light') assert.equal(run(['advance'], root).code, 0);
+      const plan = mode === 'light' ? validLightPlan : validStandardPlan;
+      await artifact(root, 'goal.md', validGoal);
+      await artifact(root, 'plan.md', plan);
+      const missing = run(['advance'], root);
+      assert.equal(missing.code, 1, missing.stdout);
+      assert.match(missing.stdout, /plan-gate\.json/);
+      const status = JSON.parse(run(['status'], root).stdout);
+      assert.equal(status.phase, 'design');
+      assert.ok(status.required.some((item) => item.file === 'plan-gate.json' && !item.exists));
+      assert.ok(status.activeSkills.includes('kelin-delegate'));
+      await writeReviewedPlan(root, plan);
+      assert.equal(JSON.parse(run(['advance'], root).stdout).phase, 'build');
+    });
+  }
+});
+
+test('light mode skips map and post-build review', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'kelin-mode-light-'));
   assert.equal(run(['init', '--mode', 'light'], root).code, 0);
   assert.equal(run(['advance'], root).code, 0);
   assert.match(run(['status'], root).stdout, /"phase": "design"/);
   await artifact(root, 'goal.md', validGoal);
-  await artifact(root, 'plan.md', validLightPlan);
+  await writeReviewedPlan(root, validLightPlan);
   assert.equal(run(['advance'], root).code, 0);
   await artifact(root, 'build.md', '完成修改\n');
   assert.equal(run(['advance'], root).code, 0);
@@ -247,7 +288,7 @@ test('mode verify rejects stale acceptance receipts when verify.json or worktree
   assert.equal(run(['init', '--mode', 'light'], root).code, 0);
   assert.equal(run(['advance'], root).code, 0);
   await artifact(root, 'goal.md', validGoal);
-  await artifact(root, 'plan.md', validLightPlan);
+  await writeReviewedPlan(root, validLightPlan);
   assert.equal(run(['advance'], root).code, 0);
   await artifact(root, 'build.md', '完成实现\n');
   assert.equal(run(['advance'], root).code, 0);
@@ -280,7 +321,7 @@ test('mode emits phase activeSkills/humanSummary, archives all done artifacts in
 
   assert.equal(run(['advance'], root).code, 0);
   await artifact(root, 'goal.md', validGoal);
-  await artifact(root, 'plan.md', validLightPlan);
+  await writeReviewedPlan(root, validLightPlan);
   assert.equal(run(['advance'], root).code, 0);
   await artifact(root, 'build.md', '完成\n');
   assert.equal(run(['advance'], root).code, 0);
@@ -488,7 +529,7 @@ test('mode hardening: POSIX quoting, history symlink check, /.kelin migration, P
   await artifact(revRepo, 'scope.md', 'src/a.mjs\n');
   assert.equal(run(['advance'], revRepo).code, 0);
   await artifact(revRepo, 'goal.md', validGoal);
-  await artifact(revRepo, 'plan.md', validStandardPlan);
+  await writeReviewedPlan(revRepo, validStandardPlan);
   assert.equal(run(['advance'], revRepo).code, 0);
   await artifact(revRepo, 'build.md', '完成\n');
   assert.equal(run(['advance'], revRepo).code, 0);
@@ -551,7 +592,7 @@ test('mode hardening: POSIX quoting, history symlink check, /.kelin migration, P
   assert.equal(run(['init', '--mode', 'light'], shipGateDir).code, 0);
   assert.equal(run(['advance'], shipGateDir).code, 0);
   await artifact(shipGateDir, 'goal.md', validGoal);
-  await artifact(shipGateDir, 'plan.md', validLightPlan);
+  await writeReviewedPlan(shipGateDir, validLightPlan);
   assert.equal(run(['advance'], shipGateDir).code, 0);
   await artifact(shipGateDir, 'build.md', '完成\n');
   assert.equal(run(['advance'], shipGateDir).code, 0);
@@ -671,7 +712,7 @@ test('verify advance treats falsy changed-features.json as corrupt and compares 
     await artifact(root, 'scope.md', '影响范围：src/pay.mjs\n');
     assert.equal(run(['advance'], root).code, 0);
     await artifact(root, 'goal.md', validGoal);
-    await artifact(root, 'plan.md', validStandardPlan);
+    await writeReviewedPlan(root, validStandardPlan);
     assert.equal(run(['advance'], root).code, 0);
     await artifact(root, 'build.md', '实现单元 1 并加单测\n');
     assert.equal(run(['advance'], root).code, 0);
@@ -743,7 +784,7 @@ test('mode ship enforces preflight in Git repos across subdirs; route handles En
   await artifact(pkg, 'scope.md', 'app.mjs\n');
   assert.equal(run(['advance'], pkg).code, 0);
   await artifact(pkg, 'goal.md', validGoal);
-  await artifact(pkg, 'plan.md', validStandardPlan);
+  await writeReviewedPlan(pkg, validStandardPlan);
   assert.equal(run(['advance'], pkg).code, 0);
   await artifact(pkg, 'build.md', '完成\n');
   assert.equal(run(['advance'], pkg).code, 0);
@@ -820,7 +861,7 @@ test('verify advance refuses when changed-features.json features lack non-skippe
     await artifact(root, 'scope.md', '影响范围：src/a.mjs\n');
     assert.equal(run(['advance'], root).code, 0);
     await artifact(root, 'goal.md', validGoal);
-    await artifact(root, 'plan.md', validStandardPlan);
+    await writeReviewedPlan(root, validStandardPlan);
     assert.equal(run(['advance'], root).code, 0);
     await artifact(root, 'build.md', '实现单元 1 并加单测\n');
     assert.equal(run(['advance'], root).code, 0);
@@ -864,7 +905,7 @@ test('verify advance refuses when changed-features.json features lack non-skippe
     await artifact(plain, 'scope.md', '影响范围：src/a.mjs\n');
     assert.equal(run(['advance'], plain).code, 0);
     await artifact(plain, 'goal.md', validGoal);
-    await artifact(plain, 'plan.md', validStandardPlan);
+    await writeReviewedPlan(plain, validStandardPlan);
     assert.equal(run(['advance'], plain).code, 0);
     await artifact(plain, 'build.md', '实现单元 1 并加单测\n');
     assert.equal(run(['advance'], plain).code, 0);

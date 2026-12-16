@@ -473,7 +473,9 @@ src = pathlib.Path(sys.argv[1]).resolve()
 wanted = [item.strip() for item in sys.argv[2].split(",") if item.strip()]
 valid_slug = re.compile(r"^kelin-[a-z0-9-]+$")
 deps = {
-    "kelin-mode": ["kelin-agents", "kelin-audit", "kelin-ci", "kelin-map", "kelin-plan", "kelin-review", "kelin-ship", "kelin-verify", "kelin-verify-app", "kelin-verify-stack"],
+    "kelin-mode": ["kelin-agents", "kelin-audit", "kelin-ci", "kelin-goal", "kelin-map", "kelin-plan", "kelin-review", "kelin-ship", "kelin-verify", "kelin-verify-app", "kelin-verify-stack"],
+    "kelin-goal": ["kelin-plan"],
+    "kelin-plan": ["kelin-delegate"],
     "kelin-verify": ["kelin-review", "kelin-verify-stack"],
     "kelin-review": ["kelin-verify-stack"],
     "kelin-ship": ["kelin-review", "kelin-verify-stack"],

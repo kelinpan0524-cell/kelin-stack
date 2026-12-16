@@ -27,6 +27,8 @@ const loadOptional = async (rel, exportName) => {
   }
 };
 
+const stageContext = await loadOptional('kelin-delegate/scripts/stages.mjs', 'stageContext')
+  ?? (() => ({ stageError: 'kelin-delegate unavailable' }));
 const validateAuditReport = await loadOptional('kelin-audit/scripts/audit-check.mjs', 'validateAuditReport');
 const validateGoalMarkdown = await loadOptional('kelin-goal/scripts/goal-check.mjs', 'validateGoalMarkdown');
 const validatePlanMarkdown = await loadOptional('kelin-plan/scripts/check-plan.mjs', 'validatePlanMarkdown');
@@ -87,10 +89,10 @@ export const PHASE_TABLE = {
     humanSummary: '只读体检全仓，输出按严重度分级和覆盖声明的审查报告',
   },
   design: {
-    required: () => ['goal.md', 'plan.md'],
-    activeSkills: (m) => (m === 'light' ? ['kelin-goal', 'kelin-plan'] : ['kelin-goal', 'kelin-plan', 'kelin-product', 'kelin-blast-radius']),
+    required: () => ['goal.md', 'plan.md', 'plan-gate.json'],
+    activeSkills: (m) => ['kelin-goal', 'kelin-plan', 'kelin-delegate', ...(m === 'light' ? [] : ['kelin-product', 'kelin-blast-radius'])],
     checks: () => ['goal-check.mjs', 'check-plan.mjs', 'plan-gate.mjs'],
-    humanSummary: '定清验收目标与可执行计划，跨模块先做设计与影响面检查',
+    humanSummary: '每份计划开工前都要独立只读复审，优先用 Codex，非阻塞问题记录后放行',
   },
   build: {
     required: () => ['build.md'],
@@ -226,38 +228,6 @@ const writeStateSafe = (root, stateFile, state) => {
 
 const hasCrossModuleHint = (text) => /(跨模块|多模块|cross[- ]?module|架构重构)/i.test(String(text || ''));
 
-const detectCrossModule = (dir, currentMode) => {
-  if (currentMode === 'legacy') return true;
-  const mapFile = path.join(dir, 'feature-map.json');
-  if (existsSync(mapFile)) {
-    const parsed = parseJsonSafe(readFileSync(mapFile, 'utf8'));
-    if (parsed.ok && parsed.value && typeof parsed.value === 'object') {
-      const owners = Array.isArray(parsed.value.owners) ? parsed.value.owners : [];
-      const features = new Set(owners.map((o) => o?.feature).filter(Boolean));
-      const roots = Array.isArray(parsed.value.roots) ? parsed.value.roots.filter(Boolean) : [];
-      if (parsed.value.crossModule === true || features.size >= 2 || roots.length >= 2) return true;
-    }
-  }
-  const scopeFile = path.join(dir, 'scope.md');
-  if (existsSync(scopeFile)) {
-    const body = readFileSync(scopeFile, 'utf8');
-    const explicitCross = /(?:跨模块|cross[- ]?module)\s*[:：=]?\s*(?:是|yes|true|\brequired\b)/i.test(body)
-      && !/(?:跨模块|cross[- ]?module)\s*[:：=]?\s*(?:否|no|false|不需要|非)/i.test(body);
-    if (explicitCross) return true;
-    const modsMatch = /(?:涉及模块|影响模块|modules?)\s*[:：]\s*([^\n]+)/i.exec(body);
-    if (modsMatch) {
-      const items = modsMatch[1].split(/[,，、;；]+/).map((s) => s.trim()).filter(Boolean);
-      if (items.length >= 2) return true;
-    }
-    const dirHits = new Set();
-    for (const match of body.matchAll(/\b(?:src|skills|packages|apps|services|modules|lib)\/([A-Za-z0-9._-]+)\//g)) {
-      dirHits.add(match[1]);
-    }
-    if (dirHits.size >= 2) return true;
-  }
-  return false;
-};
-
 const findVerifySkillsInRoot = (projectRoot) => {
   const found = [];
   for (const rel of ['.zcode/skills', '.agents/skills', '.workbuddy/skills', '.codebuddy/skills', '.hermes/skills']) {
@@ -286,7 +256,7 @@ const detectHost = (explicit) => {
   return 'zcode';
 };
 
-export function routeTask(task, projectRoot = process.cwd()) {
+export function routeTask(task, projectRoot = process.cwd(), host = '') {
   const root = path.resolve(projectRoot);
   const text = String(task || '').trim();
   const statePath = path.join(root, '.kelin', 'state.json');
@@ -395,6 +365,7 @@ export function routeTask(task, projectRoot = process.cwd()) {
       playbook: 'setup',
       readOnly: false,
       firstPhase: 'setup',
+      ...stageContext('intake', host),
       phases: ['setup'],
       activeSkills: ['kelin-agents', 'kelin-ci', 'kelin-verify-app'],
       companionSkills: ['kelin-agents', 'kelin-ci', 'kelin-verify-app'],
@@ -460,6 +431,7 @@ export function routeTask(task, projectRoot = process.cwd()) {
     playbook,
     readOnly,
     firstPhase,
+    ...stageContext(readOnly ? firstPhase : resume?.phase || firstPhase, host),
     phases,
     activeSkills: phaseMeta(firstPhase, mode).activeSkills,
     companionSkills,
@@ -664,6 +636,7 @@ export function runSetup({ root = process.cwd(), host = '', apply = false, withV
     applied: Boolean(apply),
     root: dirRoot,
     host: targetHost,
+    ...stageContext('intake', targetHost),
     checks,
     actions,
     applyCommand,
@@ -841,7 +814,7 @@ const inspect = (root, dir, state) => {
       if (!result.ok) missing.push(`audit.md (${result.problems.join('; ')})`);
     }
   }
-  if (state.phase === 'design' && !missing.length) {
+  if (state.phase === 'design' && !missing.includes('goal.md')) {
     const goalRaw = readFileSync(path.join(dir, 'goal.md'), 'utf8');
     if (!goalRaw.trim()) {
       missing.push('goal.md (empty)');
@@ -851,6 +824,8 @@ const inspect = (root, dir, state) => {
       const checkedGoal = validateGoalMarkdown(goalRaw);
       if (!checkedGoal.ok) missing.push(`goal.md (${checkedGoal.problems.join('; ')})`);
     }
+  }
+  if (state.phase === 'design' && !missing.includes('plan.md')) {
     const planFile = path.join(dir, 'plan.md');
     const planBody = readFileSync(planFile, 'utf8');
     if (!validatePlanMarkdown) {
@@ -861,10 +836,7 @@ const inspect = (root, dir, state) => {
       if (!checkedPlan.ok) missing.push(`plan.md (${checkedPlan.problems.join('; ')})`);
     }
     const gateFile = path.join(dir, 'plan-gate.json');
-    const needsPlanGate = Boolean(state.requiresPlanGate) || detectCrossModule(dir, state.mode);
-    if (needsPlanGate && !existsSync(gateFile)) {
-      missing.push('plan-gate.json (required for cross-module or legacy plan)');
-    } else if (existsSync(gateFile)) {
+    if (!missing.includes('plan-gate.json')) {
       if (!validatePlanGate) {
         missing.push('plan-gate.json (kelin-plan gate validator unavailable)');
       } else {
@@ -1052,10 +1024,11 @@ function main(argv = process.argv.slice(2)) {
   const stateFile = path.join(dir, 'state.json');
   const explicitMode = option('--mode', '');
   const taskArg = option('--task', '');
+  const host = option('--host', '');
 
   if (command === 'route') {
     const fallbackTask = taskArg || argv.slice(1).find((a) => !a.startsWith('-')) || '';
-    console.log(JSON.stringify(routeTask(fallbackTask, root), null, 2));
+    console.log(JSON.stringify(routeTask(fallbackTask, root, host), null, 2));
     process.exit(0);
   }
 
@@ -1137,7 +1110,7 @@ function main(argv = process.argv.slice(2)) {
     const state = {
       runId: randomUUID(),
       mode,
-      ...(crossModule ? { requiresPlanGate: true } : {}),
+      ...(crossModule ? { crossModule: true } : {}),
       ...(taskArg ? { task: taskArg } : {}),
       phase: 'intake',
       started: now,
@@ -1151,6 +1124,7 @@ function main(argv = process.argv.slice(2)) {
       root,
       mode,
       phase: 'intake',
+      ...stageContext('intake', host),
       next: phases[1],
       required: required(phases[1], mode),
       activeSkills: meta.activeSkills,
@@ -1172,6 +1146,7 @@ function main(argv = process.argv.slice(2)) {
       ok: result.ready,
       mode: state.mode,
       phase: state.phase,
+      ...stageContext(state.phase, host),
       next: index >= 0 && index < phases.length - 1 ? phases[index + 1] : null,
       required: result.files,
       missing: result.missing,
@@ -1197,11 +1172,8 @@ function main(argv = process.argv.slice(2)) {
     const result = inspect(root, dir, state);
     if (!result.ready) {
       const curMeta = phaseMeta(state.phase, state.mode);
-      console.log(JSON.stringify({ ok: false, phase: state.phase, missing: result.missing, activeSkills: curMeta.activeSkills, humanSummary: curMeta.humanSummary }, null, 2));
+      console.log(JSON.stringify({ ok: false, phase: state.phase, ...stageContext(state.phase, host), missing: result.missing, activeSkills: curMeta.activeSkills, humanSummary: curMeta.humanSummary }, null, 2));
       process.exit(1);
-    }
-    if (state.phase === 'map' && detectCrossModule(dir, state.mode)) {
-      state.requiresPlanGate = true;
     }
     state.phase = phases[index + 1];
     state.history.push({ phase: state.phase, at: new Date().toISOString() });
@@ -1210,6 +1182,7 @@ function main(argv = process.argv.slice(2)) {
     console.log(JSON.stringify({
       ok: true,
       phase: state.phase,
+      ...stageContext(state.phase, host),
       next: required(state.phase, state.mode),
       activeSkills: nextMeta.activeSkills,
       checks: nextMeta.checks,
@@ -1234,7 +1207,7 @@ function main(argv = process.argv.slice(2)) {
     state.phase = phases[index - 1];
     state.history.push({ phase: state.phase, at: new Date().toISOString(), rewind: reason });
     writeStateSafe(root, stateFile, state);
-    console.log(JSON.stringify({ ok: true, phase: state.phase, reason }, null, 2));
+    console.log(JSON.stringify({ ok: true, phase: state.phase, ...stageContext(state.phase, host), reason }, null, 2));
     process.exit(0);
   }
 

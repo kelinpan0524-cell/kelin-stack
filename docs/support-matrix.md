@@ -21,7 +21,7 @@
 
 ## delegate 适配器备忘（实测踩坑）
 
-- **agy**：prompt 必须用 `-p='<内容>'` 紧贴形式，`-p "<内容>"` 后跟其他旗标会把下一个旗标吞成 prompt；无 `--cwd` 参数，用子进程 cwd 锁定目录；建议带 `--print-timeout`；stderr 出现 `jetski: no output produced` = 工具权限被无头模式自动拒绝（对读类角色是安全失败，如实上报即可）；读类角色用 `--mode plan`（写操作默认拒）。
+- **agy**：prompt 必须用 `-p='<内容>'` 紧贴形式，`-p "<内容>"` 后跟其他旗标会把下一个旗标吞成 prompt；无 `--cwd` 参数，用子进程 cwd 锁定目录；传入 `--print-timeout`，支持 `--model` 和 `--effort`，时限与失败处理见 [kelin-delegate](../skills/kelin-delegate/SKILL.md)；stderr 出现 `jetski: no output produced` = 工具权限被无头模式自动拒绝（对读类角色是安全失败，如实上报即可）；读类角色用 `--mode plan`（写操作默认拒）。
 - **agy 钩子契约**：原生插件只认根目录 `hooks.json`（不读 `hooks/hooks.json`）；`PreToolUse` 返回 `{}` 会被当成拒绝，放行且不绕过宿主权限必须返回 `{"decision":"ask"}`，高危强询问返回 `{"decision":"force_ask","reason":"..."}`，硬拒绝返回 `{"decision":"deny","reason":"..."}`。
 - **codex**：`-C` 定 cwd；默认全角色传递 `-m gpt-6.3-astra` 与 `-c model_reasoning_effort="max"`（支持 `--model` / `--reasoning-effort` 临时覆写，置于 `resume` 之前即可覆盖已有会话的模型与思考档位）；JSONL 事件流（`--json`）与最终消息（`-o`）分开捕获；读类角色用 `-s read-only`；session ID 从 JSONL 事件解析。
 - **workbuddy**：底层为 CodeBuddy 插件引擎，清单位于 `.codebuddy-plugin/plugin.json`；默认扫描 `hooks/hooks.json`，因此通过 `./install.sh --host workbuddy --scope user` 安装到本地市场目录（`~/.workbuddy/plugins/marketplaces/kelin-stack-market/plugins/kelin-stack`）时，会将 `hooks/workbuddy-hooks.json` 落盘为 `hooks/hooks.json` 并剥离清单里的自定义 `hooks` 路径，同时排除 ZCode `hooks/hooks.json` 与 Antigravity 根 `hooks.json` 防止重复加载；桌面端常缺少 Homebrew PATH，统一经 `hooks/run-node.sh` 解析 WorkBuddy 内置或系统 Node。

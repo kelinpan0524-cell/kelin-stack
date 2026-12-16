@@ -561,8 +561,8 @@ async function checkTools(ctx) {
       plan: 'gate-plan.md',
       planHash,
       lenses: [
-        { name: 'product', reviewer: 'self', verdict: 'approved', summary: 'scope ok', findings: [] },
-        { name: 'engineering', reviewer: 'self', verdict: 'approved', summary: 'types ok', findings: [] },
+        { name: 'product', reviewer: 'codex', verdict: 'approved', summary: 'scope ok', findings: [] },
+        { name: 'engineering', reviewer: 'codex', verdict: 'approved', summary: 'types ok', findings: [{ severity: 'P2', summary: 'minor' }] },
       ],
       decisions: [{ id: 'D1', question: 'scope?', recommendation: 'keep', status: 'approved' }],
     };

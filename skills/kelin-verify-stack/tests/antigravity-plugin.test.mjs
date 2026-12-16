@@ -177,6 +177,9 @@ test('install.sh installs clean Antigravity plugin, guards unsafe targets, handl
     const copiedSkillsDir = path.join(fakeHome, '.agents', 'skills');
     assert.equal(spawnSync(process.execPath, [path.join(copiedSkillsDir, 'kelin-review', 'scripts', 'gate-scan.mjs'), '--help'], { encoding: 'utf8' }).status, 2);
     assert.equal(spawnSync(process.execPath, [path.join(copiedSkillsDir, 'kelin-review', 'scripts', 'review-check.mjs'), '--help'], { encoding: 'utf8' }).status, 2);
+    for (const [skill, file] of [['kelin-goal', 'goal-check.mjs'], ['kelin-delegate', 'delegate.mjs']]) {
+      assert.ok(existsSync(path.join(copiedSkillsDir, skill, 'scripts', file)), skill);
+    }
     const routedCopy = spawnSync(process.execPath, [path.join(copiedSkillsDir, 'kelin-mode', 'scripts', 'mode.mjs'), 'route', '--task', '修 bug', '--root', fakeHome], { encoding: 'utf8' });
     assert.equal(routedCopy.status, 0, routedCopy.stderr);
     assert.equal(JSON.parse(routedCopy.stdout).mode, 'fix');

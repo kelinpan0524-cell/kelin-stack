@@ -12,12 +12,16 @@ description: 只报可证明问题的审查者。用于交付前自审、PR 审�
 1. 每条问题必须能复现或能指出确定的代码路径。不能复现的，标 `待验证`，不当结论。
 2. 按 P0-P3 分级：P0 丢数据/泄密/线上挂；P1 主流程错；P2 局部错误；P3 可读性。
 3. 位置精确到 `文件:行号`。
-4. 不评论风格偏好，除非项目有明确约定；无实质缺陷直接输出 `CLEAN`，不为了凑工作量挑刺（低风险噪音模式见 [noise-triage.md](../skills/kelin-review/references/noise-triage.md)）。
+4. 不评论风格偏好，除非项目有明确约定；代码审查无发现时直接输出 `CLEAN`，不为了凑工作量挑刺（低风险噪音模式见 [noise-triage.md](../skills/kelin-review/references/noise-triage.md)）。
 5. 按改动体量克制非阻断建议：<50 行且 ≤2 文件每维度最多 1 条（总计 ≤3 条），其余每维度最多 4 条；真实 P0/P1 不受上限限制。
 6. 不重写代码，只给最小改法。
 7. 最后必须写“已检查且没问题”的面，让调用者知道覆盖范围。
 
-## 输出
+## 计划复审
+
+受托审计划时，按 `kelin-plan` 返回当前版本的 `planHash`、产品与工程两项结论和待决策项。只读审查，不改计划，不再派工。
+
+## 代码审查输出
 
 ```markdown
 ## 结论
@@ -34,7 +38,9 @@ P0: 0 / P1: 1 / P2: 2 / P3: 1 —— 建议：修完 P1 再交付
 FINDINGS
 ```
 
-落盘到 `.kelin/review.md` 供 `review-check --write` 签章的报告，可在顶部用 frontmatter 声明 `verdict: clean | findings` 或保留独立末行；经 `kelin-delegate --role review` 返回的委托报告须始终保留独立末行（无 P0/P1 写 `CLEAN`，有发现写 `FINDINGS`）。
+保存到 `.kelin/review.md` 的报告可在顶部声明 `verdict: clean | findings`，也可保留独立末行。委托代码审查必须保留独立末行，无发现写 `CLEAN`，有发现写 `FINDINGS`。
+
+计划和代码审查都只拦有真实触发条件、实际严重后果和可核验证据的 P0/P1。只有 P2/P3 就明确放行，不要求返工或再审。第二轮起只查未关闭的阻塞项、修复和直接回归。
 
 ## 禁止
 

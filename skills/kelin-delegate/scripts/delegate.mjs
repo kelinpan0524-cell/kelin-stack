@@ -3,10 +3,14 @@
 // 契约对标 oil-delegate：status SUCCESS|ERROR|NEEDS_ROLE_CHOICE(12)|USE_HOST(13)|DRY_RUN；
 // 角色记忆存 ~/.kelin/delegate.json；读类角色强制只读沙箱；调用方负责验收。
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { existsSync, lstatSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import {
+  CODEX_DEFAULT_MODEL, CODEX_DEFAULT_REASONING_EFFORT, configPath, currentHost, defaultTimeout,
+  loadConfig, resolveStage, saveConfig, validateOptions,
+} from './stages.mjs';
 
 export const RUNNERS = {
   zcode: { bin: 'zcode', session: false },
@@ -14,17 +18,15 @@ export const RUNNERS = {
   antigravity: { bin: 'agy', session: true },
 };
 export const ROLES = { review: 'read', critique: 'read', diagnose: 'read', implement: 'write' };
-export const CODEX_DEFAULT_MODEL = 'gpt-6.3-astra';
-export const CODEX_DEFAULT_REASONING_EFFORT = 'max';
+export { CODEX_DEFAULT_MODEL, CODEX_DEFAULT_REASONING_EFFORT };
 
-const VALUE_FLAGS = new Set(['--set-role', '--runner', '--role', '--workspace', '--prompt', '--session', '--timeout', '--review-policy-ref', '--model', '--reasoning-effort']);
+const VALUE_FLAGS = new Set(['--set-role', '--stage', '--host', '--runner', '--role', '--workspace', '--prompt', '--session', '--timeout', '--review-policy-ref', '--model', '--reasoning-effort']);
 const BOOL_FLAGS = new Set(['--dry-run', '--scan', '--no-review-policy', '--allow-worktree-review-policy', '--help', '-h']);
 const KNOWN_FLAGS = new Set([...VALUE_FLAGS, ...BOOL_FLAGS]);
 const MAX_OUTPUT_CHARS = 12000;
 const MAX_OUTPUT_TAIL_CHARS = 2000;
 const MAX_STDERR_CHARS = 2000;
 const MAX_REVIEW_POLICY_CHARS = 8000;
-const MAX_TIMEOUT_SEC = 2147453;
 
 function clipPolicyText(raw) {
   const trimmed = String(raw || '').trim();
@@ -118,16 +120,6 @@ export function sandboxFor(role, runner) {
   if (runner === 'codex') return mode === 'read' ? ['-s', 'read-only'] : ['-s', 'workspace-write'];
   if (runner === 'antigravity') return mode === 'read' ? ['--mode', 'plan'] : ['--mode', 'accept-edits'];
   return [];
-}
-
-function validateCodexOverrides(model, reasoningEffort) {
-  if (model !== null && !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(model)) {
-    return '--model must be a non-empty model name without spaces, quotes, or leading "-"';
-  }
-  if (reasoningEffort !== null && !/^[a-z0-9][a-z0-9_-]*$/i.test(reasoningEffort)) {
-    return '--reasoning-effort must match /^[a-z0-9][a-z0-9_-]*$/i (e.g. low|medium|high|xhigh|max)';
-  }
-  return null;
 }
 
 export function parseCliArgs(argv) {
@@ -320,19 +312,23 @@ function runCodex({ workspace, prompt, session, role, timeoutMs, bin, model, rea
   return { code: res.proc.status, session: sessionMatch?.[1] ?? null, text, stderr: res.stderr, timedOut: res.timedOut, signal: res.signal, error: res.error };
 }
 
-function runAntigravity({ workspace, prompt, session, role, timeoutSec, timeoutMs, bin }) {
+function runAntigravity({ workspace, prompt, session, role, timeoutSec, timeoutMs, bin, model, effort }) {
   const args = [];
   if (session) args.push('--conversation', session);
+  if (model) args.push('--model', model);
+  if (effort) args.push('--effort', effort);
   args.push(...sandboxFor(role, 'antigravity'), `-p=${prompt ?? ''}`, '--output-format', 'json', '--print-timeout', `${timeoutSec}s`);
   const res = spawnRunner(bin, args, { workspace, timeoutMs: timeoutMs + 30000 });
-  let text = '';
-  let session2 = null;
-  try {
-    const parsed = JSON.parse(res.stdout);
-    text = parsed.response ?? '';
-    session2 = parsed.conversation_id ?? null;
-  } catch { text = res.stdout.slice(0, 8000); }
-  return { code: res.proc.status, session: session2, text, stderr: res.stderr, timedOut: res.timedOut, signal: res.signal, error: res.error };
+  let parsed;
+  try { parsed = JSON.parse(res.stdout); } catch { /* diagnostics below */ }
+  const text = typeof parsed?.response === 'string' ? parsed.response.trim() : '';
+  const timedOut = res.timedOut || /^(?:\[agy\] print timeout|AGY_ERROR:.*(?:print_timeout|DEADLINE_EXCEEDED))/im.test(res.stderr);
+  let error = res.error;
+  if (timedOut) error = 'agy timeout';
+  else if (/^AGY_ERROR:/m.test(res.stderr) || parsed?.error || parsed?.is_error || parsed?.ok === false || /^(?:error|failed)$/i.test(parsed?.status)) {
+    error = 'agy reported failure';
+  } else if (!text) error ||= 'agy returned empty or invalid JSON response';
+  return { code: res.proc.status, session: parsed?.conversation_id ?? null, text, stderr: res.stderr, timedOut, signal: res.signal, error };
 }
 
 function runZcode({ workspace, prompt, bin, timeoutMs }) {
@@ -350,10 +346,6 @@ function main() {
 
   const { cmd, values, flags } = parsed;
   const flag = (name) => values[name] ?? null;
-  const configPath = path.join(homedir(), '.kelin', 'delegate.json');
-  const loadConfig = () => { try { return JSON.parse(readFileSync(configPath, 'utf8')); } catch { return { roles: {} }; } };
-  const saveConfig = (cfg) => { mkdirSync(path.dirname(configPath), { recursive: true }); writeFileSync(configPath, JSON.stringify(cfg, null, 2) + '\n'); };
-
   if (cmd === 'config') {
     const cfg = loadConfig();
     const setRole = flag('--set-role');
@@ -373,46 +365,43 @@ function main() {
     print({ ok: true, action: 'scan', detected, note: '已安装不等于已认证；未配置角色前 run --role 返回 NEEDS_ROLE_CHOICE' });
   }
 
-  const usage = 'usage: delegate.mjs run --runner <zcode|codex|antigravity> [--role <review|critique|diagnose|implement>] [--workspace DIR] --prompt "..." [--session ID] [--timeout S] [--model M] [--reasoning-effort E] [--review-policy-ref REF] [--allow-worktree-review-policy] [--no-review-policy] [--dry-run] | config --set-role role=<runner|host|a,b> | onboard --scan';
+  const usage = 'usage: delegate.mjs run [--stage NAME] [--host HOST] [--runner <zcode|codex|antigravity>] [--role <review|critique|diagnose|implement>] [--workspace DIR] --prompt "..." [--session ID] [--timeout S] [--model M] [--reasoning-effort E] [--review-policy-ref REF] [--allow-worktree-review-policy] [--no-review-policy] [--dry-run] | config --set-role role=<runner|host|a,b> | onboard --scan';
   if (cmd !== 'run') print({ ok: false, error: usage });
 
-  const runner = flag('--runner');
-  const role = flag('--role') ?? 'implement';
+  const stage = flag('--stage');
+  const host = currentHost(flag('--host'));
+  const cfg = loadConfig();
+  const overrides = {};
+  if (flag('--runner') !== null) overrides.runner = flag('--runner');
+  if (flag('--model') !== null) overrides.model = flag('--model');
+  if (flag('--reasoning-effort') !== null) overrides.reasoning_effort = flag('--reasoning-effort');
+  if (flag('--timeout') !== null) overrides.timeout_sec = Number(flag('--timeout'));
+  const assignment = stage !== null ? resolveStage(cfg, stage, host, overrides) : null;
+  const role = flag('--role') ?? assignment?.role ?? 'implement';
+  if (assignment && assignment.role !== role) print({ ok: false, error: '--role conflicts with --stage' });
   const workspace = path.resolve(flag('--workspace') ?? process.cwd());
   const prompt = flag('--prompt');
   const session = flag('--session');
-  const rawTimeout = flag('--timeout');
-  const timeoutSec = rawTimeout === null ? 600 : Number(rawTimeout);
-  const timeoutMs = Math.trunc(timeoutSec * 1000);
   const dryRun = flags.has('--dry-run');
   const noReviewPolicy = flags.has('--no-review-policy');
   const allowWorktreePolicy = flags.has('--allow-worktree-review-policy');
   const reviewPolicyRef = flag('--review-policy-ref');
-  const explicitModel = flag('--model');
-  const explicitReasoningEffort = flag('--reasoning-effort');
-
-  if (!Number.isFinite(timeoutSec) || timeoutSec > MAX_TIMEOUT_SEC || timeoutMs < 1) {
-    print({ ok: false, error: `--timeout must be a positive number (>= 0.001 and <= ${MAX_TIMEOUT_SEC})` });
-  }
-  if (!ROLES[role]) print({ ok: false, error: `unknown role: ${role} (review|critique|diagnose|implement)` });
-  if (!existsSync(workspace)) print({ ok: false, error: `workspace not found: ${workspace}` });
+  if (!Object.hasOwn(ROLES, role)) print({ ok: false, error: 'unknown role: ' + role });
+  if (!existsSync(workspace)) print({ ok: false, error: 'workspace not found: ' + workspace });
   if (!prompt && !session) print({ ok: false, error: 'need --prompt or --session' });
-
-  if (runner === 'zcode' && ROLES[role] === 'read') print({ ok: false, status: 'ERROR', error: 'zcode 无头模式无法强制只读，拒绝执行读类角色；请配 codex 或 antigravity（config --set-role）' });
-
-  const resolved = resolveRole(role, loadConfig(), runner);
-  if (resolved.status) print({ ok: false, status: resolved.status, role, candidates: [...Object.keys(RUNNERS), 'host'], hint: `保存偏好: delegate.mjs config --set-role ${role}=<runner|host|a,b>` });
-  const pick = Array.isArray(resolved.runner) ? resolved.runner[0] : resolved.runner;
-  const rest = Array.isArray(resolved.runner) ? resolved.runner.slice(1) : [];
-
-  if (!RUNNERS[pick]) print({ ok: false, error: `unknown runner: ${pick}` });
-  if (pick !== 'codex' && (explicitModel !== null || explicitReasoningEffort !== null)) {
-    print({ ok: false, error: '--model and --reasoning-effort are only supported for --runner codex' });
+  const resolved = resolveRole(role, cfg, assignment?.runner ?? overrides.runner);
+  if (resolved.status) print({ ok: false, status: resolved.status, role, candidates: [...Object.keys(RUNNERS), 'host'], hint: '保存偏好: delegate.mjs config --set-role ' + role + '=<runner|host|a,b>' });
+  const [pick, ...rest] = Array.isArray(resolved.runner) ? resolved.runner : [resolved.runner];
+  if (pick === 'host' || (host === 'hermes' && role === 'implement' && pick === 'antigravity')) {
+    print({ ok: false, status: 'USE_HOST', role, stage, hint: role === 'critique' ? '请另开独立只读子代理复审。' : '由当前宿主执行。' });
   }
-  const overrideErr = pick === 'codex' ? validateCodexOverrides(explicitModel, explicitReasoningEffort) : null;
-  if (overrideErr) print({ ok: false, error: overrideErr });
-  const codexModel = pick === 'codex' ? (explicitModel ?? CODEX_DEFAULT_MODEL) : undefined;
-  const codexReasoningEffort = pick === 'codex' ? (explicitReasoningEffort ?? CODEX_DEFAULT_REASONING_EFFORT) : undefined;
+  const opts = assignment ?? overrides;
+  validateOptions(pick, role, opts);
+  const timeoutSec = opts.timeout_sec ?? defaultTimeout(pick, role);
+  const timeoutMs = Math.trunc(timeoutSec * 1000);
+  const model = opts.model ?? (pick === 'codex' ? CODEX_DEFAULT_MODEL : undefined);
+  const effort = opts.reasoning_effort ?? (pick === 'codex' ? CODEX_DEFAULT_REASONING_EFFORT : undefined);
+  const execution = { stage: stage ?? undefined, model, reasoning_effort: effort, timeout_sec: timeoutSec };
   if (pick === 'codex' && (!prompt || prompt === '-')) {
     print({ ok: false, error: 'codex requires a non-empty --prompt other than "-"' });
   }
@@ -423,13 +412,18 @@ function main() {
   if (pick === 'antigravity' && ROLES[role] === 'write') notes.push('agy 写模式用 --mode accept-edits：自动接受文件编辑，命令执行仍可能被无头权限拒绝');
   if (rest.length) notes.push(`本角色还配置了其他 runner：${rest.join(',')}；本次用第一个，会诊请分别 --runner 调用`);
 
+  const isReview = role === 'review' || role === 'critique';
   let effectivePrompt = prompt;
+  if (isReview && prompt) {
+    effectivePrompt += '\n\n只拦真实 P0/P1，逐项给出可达触发条件、实际严重后果和可核验证据。只有 P2/P3 或未证实的推测时，记录后立即放行，不要求返工或再审。';
+    effectivePrompt += '从第二轮起只核对未关闭项、补丁和直接回归，不重新扩范围。二审未收敛就交人决定，收敛时最多共四轮。';
+  }
   let reviewPolicyInjected = false;
   let reviewPolicySource = null;
-  if (role === 'review' && !session && prompt && !noReviewPolicy) {
+  if (isReview && !session && prompt && !noReviewPolicy) {
     const policy = loadReviewPolicy(workspace, { ref: reviewPolicyRef, allowWorkingTree: allowWorktreePolicy });
     if (policy.text) {
-      effectivePrompt = attachReviewPolicy(prompt, policy.text);
+      effectivePrompt = attachReviewPolicy(effectivePrompt, policy.text);
       reviewPolicyInjected = true;
       reviewPolicySource = policy.source;
       notes.push(
@@ -444,6 +438,7 @@ function main() {
     }
   }
 
+  const policyInfo = isReview ? { review_policy_injected: reviewPolicyInjected, review_policy_source: reviewPolicySource } : {};
   if (dryRun) {
     print({
       ok: true,
@@ -452,18 +447,18 @@ function main() {
       role,
       workspace,
       sandbox: sandboxFor(role, pick),
-      ...(pick === 'codex' ? { model: codexModel, reasoning_effort: codexReasoningEffort } : {}),
+      ...execution,
       session: session ?? null,
-      ...(role === 'review' ? { review_policy_injected: reviewPolicyInjected, review_policy_source: reviewPolicySource } : {}),
+      ...policyInfo,
       notes,
     });
   }
 
   const started = Date.now();
   const result = pick === 'codex'
-    ? runCodex({ workspace, prompt: effectivePrompt, session, role, timeoutMs, bin, model: codexModel, reasoningEffort: codexReasoningEffort })
+    ? runCodex({ workspace, prompt: effectivePrompt, session, role, timeoutMs, bin, model, reasoningEffort: effort })
     : pick === 'antigravity'
-      ? runAntigravity({ workspace, prompt: effectivePrompt, session, role, timeoutSec, timeoutMs, bin })
+      ? runAntigravity({ workspace, prompt: effectivePrompt, session, role, timeoutSec, timeoutMs, bin, model, effort })
       : runZcode({ workspace, prompt: effectivePrompt, bin, timeoutMs });
 
   let gitStatus = '';
@@ -476,7 +471,8 @@ function main() {
     status: succeeded ? 'SUCCESS' : 'ERROR',
     runner: pick,
     role,
-    ...(pick === 'codex' ? { model: codexModel, reasoning_effort: codexReasoningEffort } : {}),
+    ...execution,
+    ...policyInfo,
     ...(reviewVerdict !== undefined ? { verdict: reviewVerdict } : {}),
     session_id: result.session,
     resumable: RUNNERS[pick].session && Boolean(result.session),
@@ -484,6 +480,7 @@ function main() {
     timed_out: result.timedOut || undefined,
     signal: result.signal || undefined,
     error: result.error,
+    ...(!succeeded && pick === 'antigravity' ? { hint: '先核对工作区改动和验证结果，保留已完成部分。确认旧任务停止后再续做，勿盲目重跑。' } : {}),
     elapsed_ms: Date.now() - started,
     workspace_dirty_after: gitStatus.slice(0, 800),
     response: clipOutput(result.text),
@@ -492,4 +489,9 @@ function main() {
   });
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  try { main(); } catch (error) {
+    console.log(JSON.stringify({ ok: false, status: 'ERROR', error: error.message }));
+    process.exitCode = 1;
+  }
+}

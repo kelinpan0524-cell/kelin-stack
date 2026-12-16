@@ -104,7 +104,7 @@ test('plan-gate rejects empty template lenses, missing/stale planHash, duplicate
     plan: 'plan.md',
     planHash,
     lenses: [
-      { name: 'product', reviewer: 'self', verdict: 'approved', summary: '范围清晰', findings: [] },
+      { name: 'product', reviewer: 'subagent', verdict: 'approved', summary: '范围清晰', findings: [] },
       { name: 'engineering', reviewer: 'subagent', verdict: 'approved', summary: '边界明确', findings: [] },
     ],
     decisions: [
@@ -177,8 +177,45 @@ test('mode.mjs design phase enforces check-plan and plan-gate when structured ar
     ],
     decisions: [],
   }));
+  const selfAdv = run(modeScript, ['advance', '--root', dir], dir);
+  assert.equal(selfAdv.status, 1);
+  assert.match(selfAdv.stdout, /independent/);
+
+  const review = {
+    planHash,
+    lenses: [
+      { name: 'product', reviewer: 'codex', verdict: 'approved', summary: 'scope ok', findings: [] },
+      { name: 'engineering', reviewer: 'codex', verdict: 'changes-requested', summary: 'minor', findings: [
+        { severity: 'P2', summary: 'Improve the progress text' }, { severity: 'P3', summary: 'Rename the test' },
+      ] },
+    ],
+    decisions: [],
+  };
+  await writeFile(path.join(dir, '.kelin', 'plan-gate.json'), JSON.stringify(review));
   const goodAdv = run(modeScript, ['advance', '--root', dir], dir);
   assert.equal(goodAdv.status, 0, goodAdv.stdout + goodAdv.stderr);
+});
+
+test('plan review cannot approve open blockers, failed reviews or malformed findings', async () => {
+  const { validatePlanGate } = await import(pathToFileURL(planGate).href);
+  const dir = await mkdtemp(path.join(tmpdir(), 'kelin-findings-'));
+  const planFile = path.join(dir, 'plan.md');
+  await writeFile(planFile, validPlan);
+  const lens = { reviewer: 'subagent', summary: 'checked', verdict: 'approved', findings: [] };
+  const check = (patch) => validatePlanGate({
+    planHash: createHash('sha256').update(validPlan).digest('hex'),
+    lenses: [{ ...lens, name: 'product' }, { ...lens, name: 'engineering', ...patch }],
+    decisions: [],
+  }, { planFile, requireResolved: true });
+  for (const severity of ['P0', 'P1']) {
+    const issue = { severity, trigger: 'cancel export', impact: 'all files lost', evidence: 'plan.md:15' };
+    assert.ok(check({ findings: [issue, { severity: 'P2' }] }).problems.some((p) => p.code === 'blocking-finding'));
+    assert.equal(check({ findings: [{ severity }] }).ok, false);
+  }
+  for (const findings of [[null], ['P1'], [{ severity: 'unknown' }]]) assert.equal(check({ findings }).ok, false);
+  assert.equal(check({ verdict: 'failed', findings: [{ severity: 'P3' }] }).ok, false);
+  assert.equal(check({ reviewer: 'self' }).ok, false);
+  assert.equal(check({ reviewer: 'antigravity', findings: [{ severity: 'P2' }] }).ok, true);
 });
 
 test('check-plan ignores fenced code blocks, rejects empty checkboxes and bare backticks, and plan-gate rejects malformed schemas', async () => {

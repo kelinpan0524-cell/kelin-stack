@@ -90,12 +90,18 @@ $ node skills/kelin-health/scripts/health.mjs --root .
   <img src="./assets/readme/workflow.svg" width="100%" alt="kelin-mode 状态机：route 自动分流九条剧本路线（5 主轨道 + 4 轻剧本），展示 feature/fix/legacy 十阶段门禁链路（light 7 阶段，audit 5 阶段，4 轻剧本 3 阶段）">
 </p>
 
+### 每个环节可以交给不同助手
+
+首次使用只问一次分工。可以直接说“计划让当前助手写，复审交给独立 Codex，用最高思考，开发交给 Antigravity”。以后说“只改交付审查”即可。每人保留自己的选择，还可以只改某个宿主。用法见 [分工设置](skills/kelin-delegate/SKILL.md)。
+
+每份计划都要有[独立复审回执](skills/kelin-plan/SKILL.md)，包括轻量计划和修复计划。一位助手一次看完范围和可行性。只有小问题就记录并继续，不追加一轮。未复审、回执过期、确有严重问题或还有待定决策时不能开工。
+
 ### 九条剧本路线按任务场景分流（5 工程主轨道 + 4 轻剧本）
 
 | 剧本 | 适用场景 | 阶段链路 | 说明 |
 | --- | --- | --- | --- |
 | `light` | 单文件、文案、小修 | `intake → design → build → verify → ship → reflect → done` | 轻量三行计划 + 快速验证 |
-| `feature` | 加功能、改行为 | 完整 10 阶段 | 跨模块强制设计草图与双镜头 `plan-gate` |
+| `feature` | 加功能、改行为 | 完整 10 阶段 | 跨模块增加设计草图 |
 | `fix` | 修 bug、修回归 | 完整 10 阶段 | `build` 阶段联动 `kelin-tdd` + `kelin-guard` 防再犯 |
 | `legacy` | 老仓库改造、迁移 | 完整 10 阶段 | `map` 强制 `feature-map.json`，切片推进 |
 | `audit` | 只审不改（全仓体检） | `intake → map → audit → reflect → done` | 只读体检并强制输出覆盖声明表 |
