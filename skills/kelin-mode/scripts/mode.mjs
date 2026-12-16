@@ -347,7 +347,7 @@ export function routeTask(task, projectRoot = process.cwd(), host = '') {
     mode = 'legacy';
     playbook = 'legacy';
     reason = '老项目/迁移/跨仓改造，需先建功能地图与基线再切片实施';
-  } else if (/(修\s*bug|\bfix\b|报错|失败|崩溃|异常|500|回归|闪退|卡死|修一下)/i.test(text)) {
+  } else if (/(修复|修\s*bug|\bfix\b|报错|失败|崩溃|异常|500|回归|闪退|卡死|修一下)/i.test(text)) {
     mode = 'fix';
     playbook = 'fix';
     reason = '修 bug 或异常回归，走复现测试 + 防再犯加固链路';
