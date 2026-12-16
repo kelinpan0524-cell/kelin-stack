@@ -122,7 +122,22 @@ fixture、日志、回执都在你指定的输出目录，不散落在插件目�
 - `verify-stack.mjs self-test --output <全新目录> [--no-live]`
 - `node --test tests/`：验证器自身逻辑的单元测试，不证明插件可用
 
-## 边界
+## 个人开发助手的版本检查与同步
+
+在已通过验收的 kelin-stack 仓库根目录运行。默认只读，逐个比对 Codex、Antigravity、Hermes、WorkBuddy、ZCode 的已安装版本、技能说明、脚本和对应钩子。技能副本没有版本号时只比文件。结果中的 `different` 列出差异，退出码 0 表示检查通过，1 表示有差异或未查到目标，2 表示参数或来源不符合要求。
+
+```sh
+S=skills/kelin-verify-stack/scripts/installations.mjs
+node "$S"
+node "$S" --ssh dev-a,dev-b
+node "$S" --host antigravity,hermes --apply --sha "$VERIFIED_SHA"
+```
+
+- 只有明确获准后才使用 `--apply`，同时指定 `--host` 和已核验的完整提交号。仅更新本安装器管理的 Antigravity、Hermes 默认个人插件和 WorkBuddy 本地市场。先备份到 `~/.kelin/backups/`，再执行安装器并复查。不会降级、改个人配置或重启会话。
+- Codex 和 ZCode 的市场安装请通过对应市场更新。技能链接请同步源仓库，副本沿用原安装方式。检查反映磁盘文件，无法证明正在运行的会话已经重新加载。
+- 加 `--ssh` 仅处理明确列出的 OpenSSH 主机别名，按顺序返回各台结果。远端须已有同一提交的 `~/Projects/kelin-stack`。本机和远端仓库都须干净。远端同步同样需要 `--apply --host ... --sha ...`。
+
+## ZCode 验证边界
 
 - 只支持本机 macOS/Linux 上的 ZCode；找不到 CLI 时直接失败，不降级成“假装验证”。
 - 不读、不复制凭据内容；只沿用当前用户已有登录。

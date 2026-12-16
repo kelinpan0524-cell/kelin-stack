@@ -327,6 +327,8 @@ try {
   if (existsSync(path.join(repo, 'assets', 'logo.svg'))) {
     cpSync(path.join(repo, 'assets', 'logo.svg'), path.join(stagePluginDir, 'assets', 'logo.svg'));
   }
+  const banner = path.join(repo, 'assets', 'readme', 'hero.svg');
+  if (existsSync(banner)) cpSync(banner, path.join(stagePluginDir, 'assets', 'readme', 'hero.svg'));
   for (const doc of ['README.md', 'LICENSE', 'NOTICE']) {
     if (existsSync(path.join(repo, doc))) cpSync(path.join(repo, doc), path.join(stagePluginDir, doc));
   }

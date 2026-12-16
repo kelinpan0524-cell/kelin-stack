@@ -1,99 +1,55 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="390" viewBox="0 0 1200 390" role="img" aria-labelledby="title desc">
-  <title id="title">Kelin Stack：跨宿主工程工作流与可执行门禁插件</title>
-  <desc id="desc">适用于 Antigravity、ZCode 与 Codex 的工程工作流插件，用阶段产物、工作树指纹验收与门禁检查替代口头完成。</desc>
-
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 352" width="1200" height="352" role="img" aria-labelledby="hero-title hero-desc">
+  <title id="hero-title">Kelin Stack</title>
+  <desc id="hero-desc">让不同编程助手接手同一份工作。独立复审计划，接续长任务，按实际改动验收。</desc>
   <defs>
-    <linearGradient id="hero-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0B1220"/>
-      <stop offset="100%" stop-color="#0F172A"/>
+    <linearGradient id="night" x2="1" y2=".4">
+      <stop stop-color="#071727"/><stop offset="1" stop-color="#0c3043"/>
     </linearGradient>
-    <linearGradient id="accent-line" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#38BDF8"/>
-      <stop offset="100%" stop-color="#22C55E"/>
+    <linearGradient id="glass" x2=".8" y2="1">
+      <stop stop-color="#6ee7f9"/><stop offset="1" stop-color="#0a7896"/>
     </linearGradient>
+    <linearGradient id="lip">
+      <stop stop-color="#1699b6"/><stop offset=".5" stop-color="#207c9b"/><stop offset=".501" stop-color="#15556d"/><stop offset="1" stop-color="#0a425d"/>
+    </linearGradient>
+    <pattern id="grid" width="76" height="38" patternUnits="userSpaceOnUse">
+      <path d="M0 0L76 38M76 0L0 38" stroke="#91eafd" stroke-opacity=".09" fill="none"/>
+    </pattern>
+    <g id="plate">
+      <path d="M-157 0V13Q-157 19 -146 25L-16 90Q0 98 16 90L146 25Q157 19 157 13V0" fill="url(#lip)" stroke="#52c8e2"/>
+      <path d="M-146 -10L-16 -75Q0 -83 16 -75L146 -10Q168 1 146 12L16 77Q0 85 -16 77L-146 12Q-168 1 -146 -10Z" fill="#12435d" stroke="#72deed" stroke-width="2"/>
+      <path d="M-137 23l14 7m8 4 7 3" stroke="#b3f9f2" stroke-width="3" stroke-linecap="round"/>
+    </g>
   </defs>
-
-  <rect width="1200" height="390" rx="26" fill="url(#hero-bg)"/>
-  <rect x="1" y="1" width="1198" height="388" rx="25" fill="none" stroke="#1E293B" stroke-width="2"/>
-
-  <!-- Blueprint structural lines -->
-  <path d="M0 58H1200M644 58V390" stroke="#1E293B" stroke-width="1.5"/>
-  <rect x="52" y="56" width="140" height="4" rx="2" fill="url(#accent-line)"/>
-
-  <!-- Top bar metadata -->
-  <g font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="16" font-weight="700">
-    <text x="52" y="36" fill="#38BDF8" letter-spacing="1.4">ANTIGRAVITY · ZCODE · CODEX</text>
-    <text x="618" y="36" text-anchor="end" fill="#94A3B8" font-weight="400">v0.22.0 · MIT</text>
-    <text x="676" y="36" fill="#94A3B8" font-weight="600">WORKFLOW &amp; GATE RECEIPT</text>
-    <circle cx="1142" cy="30" r="6" fill="#22C55E"/>
+  <rect width="1200" height="352" rx="24" fill="url(#night)"/>
+  <path fill="url(#grid)" d="M631 0H1176Q1200 0 1200 24V328Q1200 352 1176 352H631Z"/>
+  <g fill="none" stroke="#3bcde2" stroke-width="2">
+    <path d="M672 58l100 50h52m221 57h65l70-35M635 272l80-40h92m220 14 126 63"/>
+    <g fill="#102a41"><circle cx="672" cy="58" r="5"/><circle cx="1180" cy="130" r="5"/><circle cx="635" cy="272" r="5"/><circle cx="1153" cy="309" r="5"/></g>
   </g>
-
-  <!-- Left column: Native logo mark + Title + Plain-language promise + Verified counts -->
-  <g transform="translate(52 84)">
-    <g>
-      <rect width="60" height="60" rx="14" fill="#0F172A" stroke="#38BDF8" stroke-width="2.5"/>
-      <path d="M18 16v28M18 30l18-14M25 24l13 20" fill="none" stroke="#F8FAFC" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <circle cx="44" cy="17" r="4" fill="#38BDF8"/>
+  <g transform="translate(920 108)" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <use xlink:href="#plate" y="112"/>
+    <use xlink:href="#plate" y="56"/>
+    <use xlink:href="#plate"/>
+    <path d="M-146 -10L-16 -75Q0 -83 16 -75L146 -10Q168 1 146 12L16 77Q0 85 -16 77L-146 12Q-168 1 -146 -10Z" fill="url(#glass)" stroke="#b4f8ff" stroke-width="2"/>
+    <g transform="matrix(1 .5 -1 .5 0 -45)">
+      <rect width="90" height="90" rx="18" fill="#071727"/>
+      <path d="M26 22V68M26 46L56 22M40 36L63 68" stroke="#f7fbff" stroke-width="9" stroke-linecap="round" fill="none"/>
+      <circle cx="68" cy="21" r="6" fill="#55ead0"/>
     </g>
-
-    <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif">
-      <text x="78" y="48" fill="#F8FAFC" font-size="52" font-weight="700" letter-spacing="-1">Kelin Stack</text>
-      <text x="0" y="108" fill="#E2E8F0" font-size="24" font-weight="700">把“大概没问题”变成可检查、可证明的交付流程</text>
-      <text x="0" y="144" fill="#94A3B8" font-size="20" font-weight="400">先想清、再做实、拿证据验收，最后按纪律交出去</text>
-    </g>
-
-    <!-- Fact pills -->
-    <g transform="translate(0 186)" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="18" font-weight="700">
-      <rect width="128" height="44" rx="10" fill="#131F35" stroke="#1E293B" stroke-width="1.5"/>
-      <text x="64" y="28" text-anchor="middle" fill="#38BDF8">40 Skills</text>
-
-      <rect x="142" width="122" height="44" rx="10" fill="#131F35" stroke="#1E293B" stroke-width="1.5"/>
-      <text x="203" y="28" text-anchor="middle" fill="#F8FAFC">3 Agents</text>
-
-      <rect x="278" width="126" height="44" rx="10" fill="#131F35" stroke="#1E293B" stroke-width="1.5"/>
-      <text x="341" y="28" text-anchor="middle" fill="#F8FAFC">10 Checks</text>
-
-      <rect x="418" width="148" height="44" rx="10" fill="#052E16" stroke="#166534" stroke-width="1.5"/>
-      <text x="492" y="28" text-anchor="middle" fill="#4ADE80">131/131 Pass</text>
-    </g>
+    <circle cx="132" cy="125" r="33" fill="#49e4bd" stroke="#0a3247" stroke-width="6"/>
+    <path d="M119 125l9 9 18-19" stroke="#0a3247" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
   </g>
-
-  <!-- Right column: Real State & Gate Receipt Artifact -->
-  <g transform="translate(676 82)">
-    <rect width="476" height="278" rx="16" fill="#070D19" stroke="#1E293B" stroke-width="1.5"/>
-    <path d="M0 44H476" stroke="#1E293B" stroke-width="1.5"/>
-    <circle cx="22" cy="22" r="5.5" fill="#22C55E"/>
-    <text x="38" y="28" fill="#CBD5E1" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="16" font-weight="600">kelin-mode · .kelin/state.json</text>
-
-    <!-- Phase breadcrumb -->
-    <g transform="translate(20 62)" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="16" font-weight="700">
-      <text x="0" y="18" fill="#64748B">design</text>
-      <text x="68" y="18" fill="#475569">→</text>
-      <text x="92" y="18" fill="#64748B">build</text>
-      <text x="152" y="18" fill="#475569">→</text>
-      <text x="176" y="18" fill="#38BDF8">verify</text>
-      <text x="246" y="18" fill="#475569">→</text>
-      <text x="270" y="18" fill="#4ADE80">review</text>
-      <text x="340" y="18" fill="#475569">→</text>
-      <text x="364" y="18" fill="#F8FAFC">ship</text>
+  <g font-family="Inter, -apple-system, Helvetica Neue, Arial, sans-serif">
+    <g fill="#77e7f3" font-size="16" font-weight="600" letter-spacing="3">
+      <path d="M62 53h34" stroke="#57d9ce" stroke-width="4"/>
+      <text x="109" y="59">AI ENGINEERING WORKFLOW</text>
     </g>
-
-    <!-- Receipt rows -->
-    <g transform="translate(20 98)" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">
-      <rect width="436" height="46" rx="10" fill="#111C33" stroke="#1E293B"/>
-      <text x="16" y="29" fill="#E2E8F0" font-size="18" font-weight="600">acceptance.json</text>
-      <rect x="242" y="8" width="182" height="30" rx="8" fill="#052E16"/>
-      <text x="333" y="29" text-anchor="middle" fill="#4ADE80" font-size="16" font-weight="700">VERIFIED · ok</text>
-
-      <rect y="58" width="436" height="46" rx="10" fill="#111C33" stroke="#1E293B"/>
-      <text x="16" y="87" fill="#E2E8F0" font-size="18" font-weight="600">review.json</text>
-      <rect x="242" y="66" width="182" height="30" rx="8" fill="#082F49"/>
-      <text x="333" y="87" text-anchor="middle" fill="#38BDF8" font-size="16" font-weight="700">CURRENT · P0:0</text>
-
-      <rect y="116" width="436" height="46" rx="10" fill="#111C33" stroke="#1E293B"/>
-      <text x="16" y="145" fill="#E2E8F0" font-size="18" font-weight="600">budget &amp; safety</text>
-      <rect x="242" y="124" width="182" height="30" rx="8" fill="#1E293B"/>
-      <text x="333" y="145" text-anchor="middle" fill="#CBD5E1" font-size="16" font-weight="700">max 2 · opt-in</text>
+    <text x="57" y="157" font-weight="700" font-size="94" fill="#f1f9ff" letter-spacing="-4">Kelin Stack</text>
+    <text x="61" y="218" fill="#b6e8f5" font-size="30" font-family="PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="500">计划有人复审，任务可以接续，交付有据可查。</text>
+    <path d="M61 259H604" stroke="#274961"/>
+    <g font-size="20" font-weight="500" fill="#ddeff7">
+      <text x="61" y="303">Codex</text><text x="164" y="303">Antigravity</text><text x="310" y="303">Hermes</text><text x="426" y="303">ZCode</text><text x="527" y="303">WorkBuddy</text>
     </g>
+    <g fill="#57d9ce"><circle cx="143" cy="296" r="3"/><circle cx="289" cy="296" r="3"/><circle cx="405" cy="296" r="3"/><circle cx="506" cy="296" r="3"/></g>
   </g>
 </svg>

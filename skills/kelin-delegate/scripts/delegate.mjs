@@ -3,7 +3,9 @@
 // 契约对标 oil-delegate：status SUCCESS|ERROR|NEEDS_ROLE_CHOICE(12)|USE_HOST(13)|DRY_RUN；
 // 角色记忆存 ~/.kelin/delegate.json；读类角色强制只读沙箱；调用方负责验收。
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { checkWorkflow } from '../../kelin-plan/scripts/workflow.mjs';
+import { queryJob, recoverable, releaseStopped, startJob, withForegroundWriter } from './agy-jobs.mjs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -20,8 +22,8 @@ export const RUNNERS = {
 export const ROLES = { review: 'read', critique: 'read', diagnose: 'read', implement: 'write' };
 export { CODEX_DEFAULT_MODEL, CODEX_DEFAULT_REASONING_EFFORT };
 
-const VALUE_FLAGS = new Set(['--set-role', '--stage', '--host', '--runner', '--role', '--workspace', '--prompt', '--session', '--timeout', '--review-policy-ref', '--model', '--reasoning-effort']);
-const BOOL_FLAGS = new Set(['--dry-run', '--scan', '--no-review-policy', '--allow-worktree-review-policy', '--help', '-h']);
+const VALUE_FLAGS = new Set(['--job', '--key', '--set-role', '--stage', '--host', '--runner', '--role', '--workspace', '--prompt', '--session', '--timeout', '--review-policy-ref', '--model', '--reasoning-effort']);
+const BOOL_FLAGS = new Set(['--confirm-stopped', '--background', '--dry-run', '--scan', '--no-review-policy', '--allow-worktree-review-policy', '--help', '-h']);
 const KNOWN_FLAGS = new Set([...VALUE_FLAGS, ...BOOL_FLAGS]);
 const MAX_OUTPUT_CHARS = 12000;
 const MAX_OUTPUT_TAIL_CHARS = 2000;
@@ -336,10 +338,10 @@ function runZcode({ workspace, prompt, bin, timeoutMs }) {
   return { code: res.proc.status, session: null, text: res.stdout.slice(0, 16000), stderr: res.stderr, timedOut: res.timedOut, signal: res.signal, error: res.error };
 }
 
-function main() {
+async function main() {
   const parsed = parseCliArgs(process.argv.slice(2));
   const print = (payload) => {
-    console.log(JSON.stringify(payload, null, 2));
+    writeFileSync(1, JSON.stringify(payload, null, 2) + '\n');
     process.exit(payload.ok ? 0 : payload.status === 'NEEDS_ROLE_CHOICE' ? 12 : payload.status === 'USE_HOST' ? 13 : 1);
   };
   if (parsed.error) print({ ok: false, error: parsed.error });
@@ -365,8 +367,22 @@ function main() {
     print({ ok: true, action: 'scan', detected, note: '已安装不等于已认证；未配置角色前 run --role 返回 NEEDS_ROLE_CHOICE' });
   }
 
-  const usage = 'usage: delegate.mjs run [--stage NAME] [--host HOST] [--runner <zcode|codex|antigravity>] [--role <review|critique|diagnose|implement>] [--workspace DIR] --prompt "..." [--session ID] [--timeout S] [--model M] [--reasoning-effort E] [--review-policy-ref REF] [--allow-worktree-review-policy] [--no-review-policy] [--dry-run] | config --set-role role=<runner|host|a,b> | onboard --scan';
-  if (cmd !== 'run') print({ ok: false, error: usage });
+  const usage = 'usage: delegate.mjs status [--job ID] | result --job ID | release --job ID --confirm-stopped | resume --job ID --confirm-stopped --prompt TEXT | run [--background] [--key ID] [--stage NAME] [--host HOST] [--runner <zcode|codex|antigravity>] [--role <review|critique|diagnose|implement>] [--workspace DIR] --prompt "..." [--session ID] [--timeout S] [--model M] [--reasoning-effort E] [--review-policy-ref REF] [--allow-worktree-review-policy] [--no-review-policy] [--dry-run] | config --set-role role=<runner|host|a,b> | onboard --scan';
+  const workspace = path.resolve(flag('--workspace') ?? process.cwd());
+  if (cmd === 'release') print(releaseStopped(workspace, flag('--job'), flags.has('--confirm-stopped') && !flags.has('--dry-run')));
+  if (cmd === 'status' || cmd === 'result') print(queryJob(workspace, flag('--job'), cmd === 'result'));
+  if (cmd !== 'run' && cmd !== 'resume') print({ ok: false, error: usage });
+  const previous = cmd === 'resume' ? flag('--job') : null;
+  const background = cmd === 'resume' || flags.has('--background');
+  if (cmd === 'resume') {
+    const old = recoverable(workspace, previous, flags.has('--confirm-stopped'), flag('--prompt'));
+    for (const name of ['role', 'stage', 'runner', 'session', 'model', 'reasoning-effort', 'key']) {
+      if (flag('--' + name) !== null) throw new Error('Cannot change job identity on resume');
+    }
+    Object.assign(values, { '--role': old.role, '--stage': old.stage, '--runner': 'antigravity',
+      '--session': old.session_id, '--model': old.model, '--reasoning-effort': old.reasoning_effort,
+      '--timeout': flag('--timeout') ?? old.timeout_sec });
+  }
 
   const stage = flag('--stage');
   const host = currentHost(flag('--host'));
@@ -379,7 +395,6 @@ function main() {
   const assignment = stage !== null ? resolveStage(cfg, stage, host, overrides) : null;
   const role = flag('--role') ?? assignment?.role ?? 'implement';
   if (assignment && assignment.role !== role) print({ ok: false, error: '--role conflicts with --stage' });
-  const workspace = path.resolve(flag('--workspace') ?? process.cwd());
   const prompt = flag('--prompt');
   const session = flag('--session');
   const dryRun = flags.has('--dry-run');
@@ -389,12 +404,18 @@ function main() {
   if (!Object.hasOwn(ROLES, role)) print({ ok: false, error: 'unknown role: ' + role });
   if (!existsSync(workspace)) print({ ok: false, error: 'workspace not found: ' + workspace });
   if (!prompt && !session) print({ ok: false, error: 'need --prompt or --session' });
+  if (role === 'implement') {
+    const gate = checkWorkflow(workspace);
+    if (gate.error) print({ ok: false, status: 'PLAN_BLOCKED', error: gate.error });
+  }
   const resolved = resolveRole(role, cfg, assignment?.runner ?? overrides.runner);
   if (resolved.status) print({ ok: false, status: resolved.status, role, candidates: [...Object.keys(RUNNERS), 'host'], hint: '保存偏好: delegate.mjs config --set-role ' + role + '=<runner|host|a,b>' });
   const [pick, ...rest] = Array.isArray(resolved.runner) ? resolved.runner : [resolved.runner];
   if (pick === 'host' || (host === 'hermes' && role === 'implement' && pick === 'antigravity')) {
     print({ ok: false, status: 'USE_HOST', role, stage, hint: role === 'critique' ? '请另开独立只读子代理复审。' : '由当前宿主执行。' });
   }
+  if (background && pick !== 'antigravity') throw new Error('--background requires antigravity');
+  if (background && !prompt?.trim()) throw new Error('A background job requires --prompt');
   const opts = assignment ?? overrides;
   validateOptions(pick, role, opts);
   const timeoutSec = opts.timeout_sec ?? defaultTimeout(pick, role);
@@ -454,12 +475,19 @@ function main() {
     });
   }
 
+  if (background) {
+    print(await startJob({ workspace, stage, role, prompt: effectivePrompt, session, model, effort,
+      timeoutSec, previous, key: flag('--key') }));
+  }
   const started = Date.now();
-  const result = pick === 'codex'
+  const invoke = () => pick === 'codex'
     ? runCodex({ workspace, prompt: effectivePrompt, session, role, timeoutMs, bin, model, reasoningEffort: effort })
     : pick === 'antigravity'
       ? runAntigravity({ workspace, prompt: effectivePrompt, session, role, timeoutSec, timeoutMs, bin, model, effort })
       : runZcode({ workspace, prompt: effectivePrompt, bin, timeoutMs });
+
+  const result = role === 'implement' ? withForegroundWriter(workspace, pick, invoke) : invoke();
+  if (result.status === 'BUSY') print(result);
 
   let gitStatus = '';
   try { gitStatus = execFileSync('git', ['status', '--porcelain'], { cwd: workspace, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 10000 }).trim(); } catch { gitStatus = '(not a git repo)'; }
@@ -490,7 +518,7 @@ function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
-  try { main(); } catch (error) {
+  try { await main(); } catch (error) {
     console.log(JSON.stringify({ ok: false, status: 'ERROR', error: error.message }));
     process.exitCode = 1;
   }

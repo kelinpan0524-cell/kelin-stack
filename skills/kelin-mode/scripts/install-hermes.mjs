@@ -292,6 +292,8 @@ try {
       },
     });
   }
+  const banner = path.join(repo, 'assets', 'readme', 'hero.svg');
+  if (existsSync(banner)) cpSync(banner, path.join(stage, 'assets', 'readme', 'hero.svg'));
   for (const doc of ['README.md', 'LICENSE', 'NOTICE']) {
     if (existsSync(path.join(repo, doc))) cpSync(path.join(repo, doc), path.join(stage, doc));
   }
@@ -306,7 +308,7 @@ try {
         installed_at: new Date().toISOString().slice(0, 10),
         mode: 'hermes-plugin',
         version,
-        entries: [...HERMES_ASSETS, 'hooks', 'skills', 'docs'],
+        entries: [...HERMES_ASSETS, 'hooks', 'skills', 'docs', 'assets'],
       },
       null,
       2,

@@ -2,6 +2,9 @@
 import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { activeWriter } from '../../kelin-delegate/scripts/agy-jobs.mjs';
+import { checkWorkflow } from '../../kelin-plan/scripts/workflow.mjs';
+import { checkAcceptance } from '../../kelin-review/scripts/acceptance.mjs';
 
 const args = process.argv.slice(2);
 const option = (name, fallback = '') => {
@@ -9,8 +12,10 @@ const option = (name, fallback = '') => {
   return index >= 0 && args[index + 1] ? args[index + 1] : fallback;
 };
 const root = path.resolve(option('--root', process.cwd()));
-const noReview = args.includes('--no-review');
-const requireReview = args.includes('--require-review');
+const workflow = checkWorkflow(root, { action: 'ship' });
+const mandatory = Boolean(workflow.mode && workflow.mode !== 'light');
+const noReview = !mandatory && args.includes('--no-review');
+const requireReview = mandatory || args.includes('--require-review');
 const strictGates = args.includes('--strict-gates');
 const git = (argv) => spawnSync('git', ['-C', root, ...argv], { encoding: 'utf8' });
 const must = (argv) => {
@@ -34,15 +39,26 @@ if (['main', 'master'].includes(branch)) {
   add('default-branch', 'P0', `on ${branch}; create a task branch`);
 }
 
+const writer = activeWriter(root);
+if (writer) add('writer-pending', 'P0', 'Check background writer ' + writer + ' before delivery');
+if (workflow.error) add('workflow', 'P0', workflow.error);
+if (workflow.mode) {
+  const dir = path.join(workflow.root, '.kelin');
+  const missing = [];
+  checkAcceptance(path.join(dir, 'acceptance.json'), path.join(dir, 'verify.json'), missing, workflow.root);
+  for (const reason of missing) add('acceptance', 'P0', reason);
+}
+
 let review = null;
-const reviewFile = path.join(root, '.kelin', 'review.json');
+const reviewRoot = workflow.root || root;
+const reviewFile = path.join(reviewRoot, '.kelin', 'review.json');
 if (!noReview) {
   if (existsSync(reviewFile)) {
     const script = path.resolve(import.meta.dirname, '..', '..', '..', 'skills', 'kelin-review', 'scripts', 'review-check.mjs');
     if (!existsSync(script)) {
       add('review-check-missing', 'P0', 'review stamp exists but review-check.mjs is unavailable');
     } else {
-      const check = spawnSync(process.execPath, [script, '--root', root], { cwd: root, encoding: 'utf8' });
+      const check = spawnSync(process.execPath, [script, '--root', reviewRoot], { cwd: root, encoding: 'utf8' });
       let payload = null;
       try {
         payload = JSON.parse(check.stdout);

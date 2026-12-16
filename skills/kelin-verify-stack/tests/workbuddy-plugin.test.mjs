@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { spawn, spawnSync } from 'node:child_process';
@@ -129,6 +130,17 @@ test('WorkBuddy SessionStart and PreToolUse hooks work via run-node.sh including
     });
     assert.equal(blockedWrite.status, 0, blockedWrite.stderr);
     assert.equal(JSON.parse(blockedWrite.stdout).hookSpecificOutput?.permissionDecision, 'deny');
+
+    const unreviewed = spawnSync(runNode, [preToolHook, '--host', 'workbuddy'], {
+      encoding: 'utf8', env: wbWsEnv,
+      input: JSON.stringify({ tool_name: 'NotebookEdit', tool_input: { notebook_path: path.join(dir, 'src', 'inside.ipynb') }, cwd: dir }),
+    });
+    assert.equal(JSON.parse(unreviewed.stdout).hookSpecificOutput?.permissionDecision, 'deny');
+    await writeFile(path.join(dir, '.kelin', 'plan.md'), 'test plan');
+    await writeFile(path.join(dir, '.kelin', 'plan-gate.json'), JSON.stringify({
+      planHash: createHash('sha256').update('test plan').digest('hex'), decisions: [],
+      lenses: ['product','engineering'].map(name => ({ name, reviewer: 'codex', summary: 'checked', verdict: 'approved', findings: [] })),
+    }));
 
     const blockedNb = spawnSync(runNode, [preToolHook, '--host', 'workbuddy'], {
       encoding: 'utf8',

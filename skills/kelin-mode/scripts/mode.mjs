@@ -347,7 +347,7 @@ export function routeTask(task, projectRoot = process.cwd(), host = '') {
     mode = 'legacy';
     playbook = 'legacy';
     reason = '老项目/迁移/跨仓改造，需先建功能地图与基线再切片实施';
-  } else if (/(修\s*bug|\bfix\b|报错|失败|崩溃|异常|500|回归|闪退|卡死|修一下)/i.test(text)) {
+  } else if (/(修复|修\s*bug|\bfix\b|报错|失败|崩溃|异常|500|回归|闪退|卡死|修一下)/i.test(text)) {
     mode = 'fix';
     playbook = 'fix';
     reason = '修 bug 或异常回归，走复现测试 + 防再犯加固链路';
@@ -668,96 +668,21 @@ const loadState = (root, stateFile, { migrate = false } = {}) => {
   return normalizeState(root, JSON.parse(readFileSync(stateFile, 'utf8')), stateFile, migrate);
 };
 
-const checkAcceptance = (acceptanceFile, verifyFile, missing, root) => {
-  if (!existsSync(verifyFile)) {
-    missing.push('verify.json (missing)');
-    return;
-  }
-  let spec;
-  try {
-    spec = JSON.parse(readFileSync(verifyFile, 'utf8'));
-  } catch {
-    missing.push('verify.json (unreadable)');
-    return;
-  }
-  const checksList = Array.isArray(spec?.checks) ? spec.checks : [];
-  const specIds = checksList.map((c) => c?.id).filter((id) => typeof id === 'string' && id.trim());
-  if (!specIds.length) {
-    missing.push('verify.json (checks must be a non-empty array)');
-    return;
-  }
-
-  let receipt;
-  try {
-    receipt = JSON.parse(readFileSync(acceptanceFile, 'utf8'));
-  } catch {
-    missing.push('acceptance.json (unreadable)');
-    return;
-  }
-  if (!receipt || typeof receipt !== 'object' || receipt.ok !== true) {
-    missing.push('acceptance.json (ok must be true)');
-    return;
-  }
-  if (receipt.verdict !== 'VERIFIED') {
-    missing.push(`acceptance.json (verdict is ${receipt.verdict || 'missing'}, expected VERIFIED)`);
-    return;
-  }
-  if (receipt.worktreeMutated === true) {
-    missing.push('acceptance.json (worktree mutated during checks)');
-    return;
-  }
-  const currentSpecHash = createHash('sha256').update(readFileSync(verifyFile)).digest('hex');
-  if (receipt.specHash !== currentSpecHash) {
-    missing.push('acceptance.json (stale: verify.json changed or specHash missing)');
-    return;
-  }
-  const rootReal = existsSync(root) ? realpathSync(root) : path.resolve(root);
-  const specCwdRaw = typeof spec?.cwd === 'string' && spec.cwd.trim() ? path.resolve(rootReal, spec.cwd) : rootReal;
-  const specCwdReal = existsSync(specCwdRaw) ? realpathSync(specCwdRaw) : '';
-  if (!specCwdReal || !isWithinDir(rootReal, specCwdReal)) {
-    missing.push('verify.json (cwd does not exist or escapes root)');
-    return;
-  }
-  const receiptCwdReal = typeof receipt.cwd === 'string' && existsSync(receipt.cwd) ? realpathSync(receipt.cwd) : '';
-  if (!receiptCwdReal || receiptCwdReal !== specCwdReal) {
-    missing.push(`acceptance.json (cwd mismatch: expected ${specCwdReal})`);
-    return;
-  }
-  if (!Array.isArray(receipt.requiredIds) || specIds.some((id) => !receipt.requiredIds.includes(id))) {
-    missing.push('acceptance.json (requiredIds missing or incomplete)');
-    return;
-  }
-  const checkMap = new Map(checksList.filter((c) => c?.id).map((c) => [c.id, c]));
-  const rowMap = new Map(Array.isArray(receipt.rows) ? receipt.rows.map((r) => [r?.id, r]) : []);
-  const failedOrMissing = specIds.find((id) => {
-    const row = rowMap.get(id);
-    if (!row || row.skipped || row.timedOut || row.error || row.exit !== 0) return true;
-    const def = checkMap.get(id);
-    const expRaw = typeof def?.cwd === 'string' && def.cwd.trim() ? path.resolve(specCwdReal, def.cwd) : specCwdReal;
-    const expReal = existsSync(expRaw) ? realpathSync(expRaw) : '';
-    if (!expReal || !isWithinDir(rootReal, expReal)) return true;
-    const rowReal = typeof row.cwd === 'string' && existsSync(row.cwd) ? realpathSync(row.cwd) : '';
-    return !rowReal || rowReal !== expReal;
-  });
-  if (failedOrMissing) {
-    missing.push(`acceptance.json (required check not passing or cwd mismatch: ${failedOrMissing})`);
-    return;
-  }
-  if (isGitRepo(root)) {
-    if (!computeWorktreeFingerprint) {
-      missing.push('acceptance.json (fingerprint helper unavailable in Git repo)');
-    } else {
-      const wt = computeWorktreeFingerprint(root);
-      if (wt.isGit && receipt.worktreeFingerprint !== wt.fingerprint) {
-        missing.push('acceptance.json (stale: worktree changed or fingerprint missing)');
-      }
-    }
-  }
-};
+const checkAcceptance = await loadOptional('kelin-review/scripts/acceptance.mjs', 'checkAcceptance')
+  ?? ((_receipt, _spec, missing) => missing.push('acceptance.json (validator unavailable)'));
+const activeWriter = await loadOptional('kelin-delegate/scripts/agy-jobs.mjs', 'activeWriter');
+const checkWorkflow = await loadOptional('kelin-plan/scripts/workflow.mjs', 'checkWorkflow');
 
 const inspect = (root, dir, state) => {
   const files = required(state.phase, state.mode).map((file) => ({ file, exists: existsSync(path.join(dir, file)) }));
   const missing = files.filter((entry) => !entry.exists).map((entry) => entry.file);
+  if (['build', 'verify', 'review', 'refine', 'ship'].includes(state.phase)) {
+    const check = checkWorkflow?.(root);
+    if (!check) missing.push('kelin-plan validator unavailable');
+    else if (check.error) missing.push(check.error);
+    const job = activeWriter?.(root);
+    if (job) missing.push('Background writer ' + job + ' pending. Check delegate status before advancing.');
+  }
   const verifyFile = path.join(dir, 'verify.json');
   const acceptanceFile = path.join(dir, 'acceptance.json');
 
@@ -1027,7 +952,7 @@ function main(argv = process.argv.slice(2)) {
   const host = option('--host', '');
 
   if (command === 'route') {
-    const fallbackTask = taskArg || argv.slice(1).find((a) => !a.startsWith('-')) || '';
+    const fallbackTask = taskArg || argv.find((a, i) => i > 0 && !a.startsWith('-') && !['--host', '--root'].includes(argv[i - 1])) || '';
     console.log(JSON.stringify(routeTask(fallbackTask, root, host), null, 2));
     process.exit(0);
   }
