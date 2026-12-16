@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -41,7 +41,7 @@ function fixture(t) {
     }
     assert.fail('job did not reach expected state');
   };
-  return { root, run, wait, calls: () => readFileSync(path.join(root, 'calls'), 'utf8') };
+  return { root, run, wait, env, calls: () => readFileSync(path.join(root, 'calls'), 'utf8') };
 }
 
 test('detached agy keeps early session, result and idempotency across invocations', async t => {
@@ -98,4 +98,40 @@ test('incomplete, malformed, empty or failed review never reports success', asyn
     assert.notEqual(run('result','--job',j.job).verdict, 'CLEAN');
   }
   assert.match(calls(), /"--mode","plan"/);
+});
+
+test('foreground writes reserve the same scope before starting the runner', async t => {
+  const { root, run, env, calls } = fixture(t);
+  const child = spawn(process.execPath, [cli, 'run', '--stage','build','--runner','antigravity','--prompt','private'], {
+    cwd: root, env, stdio: 'ignore',
+  });
+  const finished = new Promise(resolve => child.once('close', resolve));
+  for (let n=0; n<100 && !existsSync(path.join(root,'calls')); n++) await delay(20);
+  const contender = run(...start, '--prompt', 'other');
+  const sync = run('run','--stage','build','--runner','antigravity','--prompt','other');
+  await finished;
+  assert.equal(contender.status, 'BUSY');
+  assert.equal(sync.status, 'BUSY');
+  assert.equal(calls().trim().split('\n').length,1);
+  assert.equal(run('status').jobs.length,0);
+});
+
+test('a non-Git workflow shares job inventory and write exclusion across subdirectories', async t => {
+  const { root, run, wait } = fixture(t);
+  const dir = path.join(root, '.kelin');
+  mkdirSync(dir, {recursive:true});
+  mkdirSync(path.join(root,'sub'));
+  writeFileSync(path.join(dir,'state.json'), JSON.stringify({mode:'prototype',phase:'prototype',runId:'test'}));
+  const first = run(...start,'--workspace','sub','--prompt','private');
+  assert.equal(first.status,'STARTED');
+  try {
+    assert.equal(run('status').jobs[0]?.job, first.job);
+    assert.equal(run(...start,'--prompt','other').status, 'BUSY');
+    assert.equal((await wait(first.job)).status,'SUCCESS');
+  } finally {
+    for (let n=0; n<45; n++) {
+      if (!['STARTING','RUNNING'].includes(run('status','--job',first.job,'--workspace','sub').status)) break;
+      await delay(50);
+    }
+  }
 });

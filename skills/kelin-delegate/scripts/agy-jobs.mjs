@@ -31,6 +31,7 @@ function scope(workspace, create = false) {
     for (let d = root; path.dirname(d) !== d; d = path.dirname(d)) {
       if (existsSync(path.join(d, '.git'))) throw new Error('Cannot resolve Git workspace: ' + (error.code || error.status));
     }
+    root = workflowRoot(root) || root;
   }
   let dir = homedir();
   for (const item of ['.kelin', 'jobs', hash(root)]) {
@@ -101,11 +102,47 @@ export function recoverable(workspace, job, confirm, prompt) {
   if (!confirm || !prompt?.trim()) throw new Error('Use --confirm-stopped and --prompt with only the remaining work');
   const { dir, run } = scope(workspace);
   const state = read(dir, job);
+  if (state.foreground || state.status === 'RELEASED') throw new Error('Job cannot be resumed. Check status');
   if (state.run !== run || state.cwd !== hash(realpathSync(workspace))) throw new Error('Workflow or working directory changed');
   if (state.status === 'SUCCESS' || pending(state.status) || state.status === 'UNTRACKED'
       || (state.status === 'INTERRUPTED' && !stopped(state))) throw new Error('Job is not ready to resume');
   if (existsSync(path.join(dir, job + '.continued'))) throw new Error('Already resumed. Check status');
   return state;
+}
+
+// A stopped job may belong to a previous workflow. Never replay it just to clear its lock.
+export function releaseStopped(workspace, job, confirm) {
+  if (!confirm || !valid(job)) throw new Error('Use --job ID and --confirm-stopped after checking the workspace');
+  const { dir } = scope(workspace);
+  const state = read(dir, job);
+  if (!stopped(state) || state.role !== 'implement' || activeWriter(workspace) !== job) {
+    throw new Error('Cannot release an active process or a different writer');
+  }
+  // Compete with resume on the same exclusive claim. Only the winner may unlock.
+  const claim = path.join(dir, job + '.continued');
+  writeFileSync(claim, 'released', { mode: 0o600, flag: 'wx' });
+  try {
+    if (activeWriter(workspace) !== job) throw new Error('Writer changed');
+    const temp = path.join(dir, randomUUID() + '.tmp');
+    const marked = { ...state, ok: false, status: 'RELEASED', prior_status: state.status, updated_ms: Date.now() };
+    writeFileSync(temp, JSON.stringify(marked), { mode: 0o600, flag: 'wx' });
+    renameSync(temp, path.join(dir, job + '.json'));
+    unlinkSync(path.join(dir, 'writer'));
+  } catch (error) {
+    unlinkSync(claim);
+    throw error;
+  }
+  return { ok: true, job, status: 'RELEASED' };
+}
+
+export function withForegroundWriter(workspace, runner, invoke) {
+  const handle = reserve({ workspace, role: 'implement', key: randomUUID(), foreground: runner });
+  if (handle.reply) return handle.reply;
+  try { return invoke(); }
+  finally {
+    handle.release();
+    handle.discard();
+  }
 }
 
 export async function startJob(request) {
@@ -124,7 +161,7 @@ export async function startJob(request) {
 }
 
 function reserve(request) {
-  const { workspace, role, stage, previous, prompt, session, key, model, effort, timeoutSec } = request;
+  const { workspace, role, stage, previous, prompt, session, key, model, effort, timeoutSec, foreground } = request;
   const { dir, run, plan } = scope(workspace, true);
   const revision = existsSync(plan) ? hash(readFileSync(plan)) : null;
   const cwd = hash(realpathSync(workspace));
@@ -134,7 +171,8 @@ function reserve(request) {
   const claim = previous && path.join(dir, previous + '.continued');
   const exclusive = (name, text) => writeFileSync(name, text, { mode: 0o600, flag: 'wx' });
   const state = {
-    ok: true, job, status: 'STARTING', runner: 'antigravity', role, stage, run, cwd, previous,
+    ok: true, job, status: foreground ? 'RUNNING' : 'STARTING', runner: foreground || 'antigravity',
+    foreground: Boolean(foreground), role, stage, run, cwd, previous,
     model, reasoning_effort: effort, timeout_sec: timeoutSec, session_id: session || null,
     worker_pid: process.pid, started_ms: Date.now(),
   };
@@ -147,7 +185,7 @@ function reserve(request) {
     } else renameSync(temp, file);
   };
   if (existsSync(file)) return { reply: { ...summary(read(dir, job)), duplicate: true } };
-  let claimed = false, locked = false;
+  let claimed = false, locked = false, recorded = false;
   const release = () => { if (locked) unlinkSync(lock); };
   try {
     if (claim) {
@@ -155,6 +193,8 @@ function reserve(request) {
       exclusive(claim, job);
       claimed = true;
     }
+    save({}, true);
+    recorded = true;
     if (role === 'implement') {
       const current = activeWriter(workspace);
       if (current && current === previous) {
@@ -162,13 +202,17 @@ function reserve(request) {
         if (!stopped(old)) throw new Error('Previous worker still active');
         unlinkSync(lock);
       }
-      exclusive(lock, job);
-      locked = true;
+      const temp = path.join(dir, randomUUID() + '.tmp');
+      exclusive(temp, job);
+      try {
+        linkSync(temp, lock);
+        locked = true;
+      } finally { unlinkSync(temp); }
     }
-    save({}, true);
-    return { state, save, release };
+    return { state, save, release, discard: () => unlinkSync(file) };
   } catch (e) {
     release();
+    if (recorded) unlinkSync(file);
     if (claimed) unlinkSync(claim);
     if (e.code !== 'EEXIST') throw e;
     if (existsSync(file)) return { reply: { ...summary(read(dir, job)), duplicate: true } };

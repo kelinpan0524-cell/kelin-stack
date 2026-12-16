@@ -66,13 +66,13 @@ test('read-only inventory locates registered copies and skill links, ignoring st
   put(join(home, '.zcode/cli/plugins/installed_plugins.json'), {
     plugins: [{ name: 'kelin-stack', marketplace: 'testing', version, installPath: join(zcache, version) }],
   });
-  for (const host of ['.agents', '.workbuddy']) {
+  for (const host of ['.agents', '.workbuddy', '.gemini/config', '.hermes']) {
     mkdirSync(join(home, host, 'skills'), { recursive: true });
     symlinkSync(join(cwd, 'skills/kelin-mode'), join(home, host, 'skills/kelin-mode'));
   }
   const first = run();
   assert.equal(first.ok, true, JSON.stringify(first));
-  assert.equal(first.installations.length, 8);
+  assert.equal(first.installations.length, 10);
   assert.ok(first.installations.every(row => row.version === version));
   for (const location of [join(zcache, version), join(ccache, version)]) put(join(location, marker), 'unexpected');
   const drift = run();

@@ -5,7 +5,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { checkWorkflow } from '../../kelin-plan/scripts/workflow.mjs';
-import { activeWriter, queryJob, recoverable, startJob } from './agy-jobs.mjs';
+import { queryJob, recoverable, releaseStopped, startJob, withForegroundWriter } from './agy-jobs.mjs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -367,8 +367,9 @@ async function main() {
     print({ ok: true, action: 'scan', detected, note: '已安装不等于已认证；未配置角色前 run --role 返回 NEEDS_ROLE_CHOICE' });
   }
 
-  const usage = 'usage: delegate.mjs status [--job ID] | result --job ID | resume --job ID --confirm-stopped --prompt TEXT | run [--background] [--key ID] [--stage NAME] [--host HOST] [--runner <zcode|codex|antigravity>] [--role <review|critique|diagnose|implement>] [--workspace DIR] --prompt "..." [--session ID] [--timeout S] [--model M] [--reasoning-effort E] [--review-policy-ref REF] [--allow-worktree-review-policy] [--no-review-policy] [--dry-run] | config --set-role role=<runner|host|a,b> | onboard --scan';
+  const usage = 'usage: delegate.mjs status [--job ID] | result --job ID | release --job ID --confirm-stopped | resume --job ID --confirm-stopped --prompt TEXT | run [--background] [--key ID] [--stage NAME] [--host HOST] [--runner <zcode|codex|antigravity>] [--role <review|critique|diagnose|implement>] [--workspace DIR] --prompt "..." [--session ID] [--timeout S] [--model M] [--reasoning-effort E] [--review-policy-ref REF] [--allow-worktree-review-policy] [--no-review-policy] [--dry-run] | config --set-role role=<runner|host|a,b> | onboard --scan';
   const workspace = path.resolve(flag('--workspace') ?? process.cwd());
+  if (cmd === 'release') print(releaseStopped(workspace, flag('--job'), flags.has('--confirm-stopped') && !flags.has('--dry-run')));
   if (cmd === 'status' || cmd === 'result') print(queryJob(workspace, flag('--job'), cmd === 'result'));
   if (cmd !== 'run' && cmd !== 'resume') print({ ok: false, error: usage });
   const previous = cmd === 'resume' ? flag('--job') : null;
@@ -478,16 +479,15 @@ async function main() {
     print(await startJob({ workspace, stage, role, prompt: effectivePrompt, session, model, effort,
       timeoutSec, previous, key: flag('--key') }));
   }
-  if (role === 'implement') {
-    const current = activeWriter(workspace);
-    if (current) print({ ok: false, status: 'BUSY', job: current });
-  }
   const started = Date.now();
-  const result = pick === 'codex'
+  const invoke = () => pick === 'codex'
     ? runCodex({ workspace, prompt: effectivePrompt, session, role, timeoutMs, bin, model, reasoningEffort: effort })
     : pick === 'antigravity'
       ? runAntigravity({ workspace, prompt: effectivePrompt, session, role, timeoutSec, timeoutMs, bin, model, effort })
       : runZcode({ workspace, prompt: effectivePrompt, bin, timeoutMs });
+
+  const result = role === 'implement' ? withForegroundWriter(workspace, pick, invoke) : invoke();
+  if (result.status === 'BUSY') print(result);
 
   let gitStatus = '';
   try { gitStatus = execFileSync('git', ['status', '--porcelain'], { cwd: workspace, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 10000 }).trim(); } catch { gitStatus = '(not a git repo)'; }

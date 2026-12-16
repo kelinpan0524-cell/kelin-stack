@@ -89,8 +89,9 @@ function targets(host, skills) {
       entries.push({ host, kind: 'cache', root });
     }
   }
-  if (host === 'codex' || host === 'workbuddy') {
-    const root = join(home, host === 'codex' ? '.agents' : '.workbuddy');
+  const skillRoots = { codex: '.agents', workbuddy: '.workbuddy', antigravity: '.gemini/config', hermes: '.hermes' };
+  if (skillRoots[host]) {
+    const root = join(home, skillRoots[host]);
     const manifest = join(root, 'skills/.kelin-install.json');
     const tracked = existsSync(manifest) ? json(manifest).entries : [];
     const subset = skills.filter(n => tracked.includes(n) || present(join(root, 'skills', n)));

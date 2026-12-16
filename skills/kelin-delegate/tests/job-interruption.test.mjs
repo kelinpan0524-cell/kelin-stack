@@ -147,6 +147,7 @@ test('disappeared supervisor with live runner reports UNTRACKED and blocks dupli
   assert.equal(syncDup.data.status, 'BUSY');
   assert.equal(syncDup.data.job, jobId);
 
+  assert.equal(run('release','--job',jobId,'--confirm-stopped').data.ok,false);
   const blockedResume = run('resume', '--job', jobId, '--confirm-stopped', '--prompt', 'cannot resume live runner');
   assert.notEqual(blockedResume.exitCode, 0);
   assert.equal(blockedResume.data.ok, false);
@@ -222,4 +223,18 @@ test('stopped interrupted job resumes original session with --confirm-stopped', 
   for (const file of readdirSync(jobDir).filter(f => f.endsWith('.json'))) {
     assert.doesNotMatch(readFileSync(path.join(jobDir, file), 'utf8'), /finish remaining work/);
   }
+});
+
+test('confirmed release works after a run change without resubmitting or deleting the record', t => {
+  const { run, seedJob, realWorkspace, readCalls } = fixture(t);
+  const job = hash('old-run');
+  seedJob(job, {worker_pid: deadPid(),runner_pid: deadPid()});
+  mkdirSync(path.join(realWorkspace,'.kelin'), {recursive:true});
+  writeFileSync(path.join(realWorkspace,'.kelin','state.json'), JSON.stringify({mode:'feature',phase:'intake',runId:'next'}));
+  assert.equal(run('release','--job',job).data.ok,false);
+  assert.equal(run('release','--confirm-stopped','--job',hash('wrong')).data.ok,false);
+  assert.equal(run('release','--confirm-stopped','--job',job).data.status,'RELEASED');
+  assert.equal(run('release','--confirm-stopped','--job',job).data.ok,false);
+  assert.equal(run('status','--job',job).data.status,'RELEASED');
+  assert.equal(readCalls().length,0);
 });

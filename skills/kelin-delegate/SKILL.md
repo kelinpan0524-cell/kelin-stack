@@ -70,7 +70,7 @@ node "$D" run --stage build --host codex --background --workspace "$PWD" --promp
 ```
 
 1. `STARTED` 只表示已排入执行。保存 `job`，在同一台机器、同一系统账号和工作区查询。新会话丢了编号可直接列出任务。`RUNNING` 表示监管进程仍在，`updated_ms` 记录最近一次收到进度的时间，长时间思考可能没有新消息。
-2. 同一工作区同一轮相同请求返回原任务。确实需要新一轮时，核对旧结果后用不同的 `--key` 区分。一个工作区只允许一份后台写任务。`BUSY` 或 `UNTRACKED` 时先查旧任务，禁止重复派工。`--dry-run` 不启动任务。
+2. 同一工作区同一轮相同请求返回原任务。确实需要新一轮时，核对旧结果后用不同的 `--key` 区分。同一项目中的前台和后台开发共用写锁。`BUSY` 或 `UNTRACKED` 时先查旧任务，禁止重复派工。`--dry-run` 不启动任务。
 3. 只有 `result` 的 `SUCCESS` 和非空响应可进入人工核对。审查还要检查结论和证据。检查实际改动并重新验收，不凭进程退出码或模型自述放行。
 
 ```sh
@@ -85,6 +85,8 @@ node "$D" result --workspace "$PWD" --job "$JOB"
 ```sh
 node "$D" resume --workspace "$PWD" --host codex --job "$JOB" --confirm-stopped --prompt "导出逻辑已改好。只补最后一行的回归测试"
 ```
+
+如果已经人工接手、无需续做或项目已切换流程，确认旧进程全部停止后，可执行 `node "$D" release --workspace "$PWD" --job "$JOB" --confirm-stopped`。它只释放指定旧任务占用的写入位置，保留记录，不启动任务，也不代表通过验收。前台异常退出只可释放，无法用后台接口续接。
 
 后台仅支持 agy 的 `stream-json` 模式。受宿主进程管理影响，不能保证重启后仍运行。个人目录 `~/.kelin/jobs/` 保存任务状态和有限长度的最终回复，不保存原始事件流。模型可能在回复里复述输入，禁止提交或传入凭据、真实业务资料。
 
