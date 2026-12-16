@@ -87,6 +87,8 @@ node "$SKILL_DIR"/scripts/mode.mjs advance --root .
 
 `route`、`init`、`status`、`advance` 提示当前环节的 `assignment`，设计阶段还给出 `planReview`。首次看到 `askStagePreferences: true`，按 [kelin-delegate](../kelin-delegate/SKILL.md) 预览分工并一次询问，得到同意才保存。用户可随时查看、调整或重置某个阶段。
 
+每次新开或恢复会话先查 `mode.mjs status` 和 `delegate.mjs status`。长时间运行的 agy 任务使用 [后台派工](../kelin-delegate/SKILL.md)，先查原任务再续做。未结束的写任务会暂缓推进和交付。
+
 每个阶段先看分工，指定外部助手就用 `delegate.mjs run --stage <阶段>`，主助手亲自验证、落盘并推进。当前助手执行时遵守同样的权限和复审规则。若有 `stageError`，先修正配置，禁止猜测执行器。宿主识别不明时为命令传 `--host`。Hermes 的开发任务不派 agy，手动调用要带 `--host hermes`。
 
 ## 策略文件与个人偏好

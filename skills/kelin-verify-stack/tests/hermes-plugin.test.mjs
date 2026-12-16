@@ -361,6 +361,19 @@ assert budget["exit_code"] == 0 and isinstance(budget.get("ok"), bool) and 0 <= 
 pre_tool = ctx.hooks["pre_tool_call"]
 os.environ["KELIN_SAFETY"] = "off"
 assert pre_tool(tool_name="terminal", args={"command": "rm -rf /", "workdir": str(ws)}) is None
+# An unreviewed plan blocks source edits even with optional safety off.
+pending_write = pre_tool(tool_name="write_file", args={"path": str(ws / "src/app.js")})
+assert pending_write and pending_write["action"] == "block", pending_write
+assert pre_tool(tool_name="write_file", args={"path": str(ws / ".kelin/plan.md")}) is None
+import hashlib
+plan_body = "test plan"
+(ws / ".kelin/plan.md").write_text(plan_body)
+(ws / ".kelin/plan-gate.json").write_text(json.dumps({
+    "planHash": hashlib.sha256(plan_body.encode()).hexdigest(), "decisions": [],
+    "lenses": [{"name": n, "summary": "checked", "reviewer": "codex", "verdict": "approved", "findings": []}
+               for n in ("product","engineering")]}))
+(ws / ".kelin/state.json").write_text(json.dumps({"phase": "build", "mode": "light", "history": []}))
+
 os.environ["KELIN_SAFETY"] = "bogus-mode"
 blk_invalid = pre_tool(tool_name="terminal", args={"command": "rm -rf /", "workdir": str(ws)})
 assert blk_invalid and blk_invalid["action"] == "block", blk_invalid
@@ -490,6 +503,13 @@ assert not chk_stale["ok"] and chk_stale["status"] == "STALE", chk_stale
 nudge2 = pre_verify(attempt=0, changed_paths=[str(ws / "src/app.js")])
 assert nudge2 and nudge2["action"] == "continue" and "STALE" in nudge2["message"], nudge2
 
+# A stale receipt cannot pass preflight, even through the native plugin.
+(ws / ".kelin/state.json").write_text(json.dumps({"phase": "ship", "mode": "light", "history": []}))
+pf_stale = json.loads(ctx.tools["kelin_gate"]["handler"]({"action": "preflight", "root": str(ws)}))
+assert not pf_stale["ok"] and "acceptance" in str(pf_stale), pf_stale
+ver4 = json.loads(ctx.tools["kelin_verify"]["handler"]({"root": str(ws)}))
+assert ver4["ok"], ver4
+
 # 5. kelin_gate preflight, gate_scan & review_check (default, custom review_file, and symlink review.json refusal)
 pf = json.loads(ctx.tools["kelin_gate"]["handler"]({"action": "preflight", "root": str(ws)}))
 assert pf["ok"], pf
@@ -541,7 +561,7 @@ slow_spec.unlink()
 # 6. /kelin slash command
 cmd = ctx.commands["kelin"]
 out_ws = cmd(str(ws))
-assert "demo-repo" in out_ws and "light/intake" in out_ws and "STALE" in out_ws and "冻结中" in out_ws, out_ws
+assert "demo-repo" in out_ws and "light/ship" in out_ws and "STALE" in out_ws and "冻结中" in out_ws, out_ws
 assert "strict" in cmd("safety")
 assert "4 个核心入口" in cmd("skills")
 

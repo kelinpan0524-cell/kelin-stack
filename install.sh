@@ -476,6 +476,7 @@ deps = {
     "kelin-mode": ["kelin-agents", "kelin-audit", "kelin-ci", "kelin-goal", "kelin-map", "kelin-plan", "kelin-review", "kelin-ship", "kelin-verify", "kelin-verify-app", "kelin-verify-stack"],
     "kelin-goal": ["kelin-plan"],
     "kelin-plan": ["kelin-delegate"],
+    "kelin-delegate": ["kelin-plan"],
     "kelin-verify": ["kelin-review", "kelin-verify-stack"],
     "kelin-review": ["kelin-verify-stack"],
     "kelin-ship": ["kelin-review", "kelin-verify-stack"],

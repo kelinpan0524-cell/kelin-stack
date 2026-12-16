@@ -179,6 +179,7 @@ const lines = [
   '入口：非平凡任务（跨 2 个文件、多步、产品/交付/审计）或只读调研/原型/续做/盯 PR，先加载 kelin-mode 路由选剧本；单文件小修直接做 + kelin-verify 快速档。',
   `自动：PreToolUse 安全钩子模式=${mode}（KELIN_SAFETY 或 ~/.kelin/safety.mode）；编辑冻结${frozen ? '已开启' : '未开启'}。`,
   stateLine,
+  '续做先查 mode status 和 delegate status。计划须独立复审，小问题放行。开发中断先查原任务，交付前核对当前版本的验收和审查。',
   ...(projectDir
     ? [agentsOnboarded
       ? '项目接入：AGENTS.md 已就绪（可用 kelin mode setup 查看环境与验证配置）。'

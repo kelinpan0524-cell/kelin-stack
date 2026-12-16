@@ -27,3 +27,10 @@
 - **workbuddy**：底层为 CodeBuddy 插件引擎，清单位于 `.codebuddy-plugin/plugin.json`；默认扫描 `hooks/hooks.json`，因此通过 `./install.sh --host workbuddy --scope user` 安装到本地市场目录（`~/.workbuddy/plugins/marketplaces/kelin-stack-market/plugins/kelin-stack`）时，会将 `hooks/workbuddy-hooks.json` 落盘为 `hooks/hooks.json` 并剥离清单里的自定义 `hooks` 路径，同时排除 ZCode `hooks/hooks.json` 与 Antigravity 根 `hooks.json` 防止重复加载；桌面端常缺少 Homebrew PATH，统一经 `hooks/run-node.sh` 解析 WorkBuddy 内置或系统 Node。
 - **hermes**：源码收口在 `.hermes-plugin/`，通过 `./install.sh --host hermes --scope user` 干净复制到 `${HERMES_HOME:-~/.hermes}/plugins/kelin-stack/`（排除 `.git`、`skills/*/tests` 与他宿主清单），不修改 `config.yaml`。只向 Hermes `<available_skills>` 注册 4 个核心入口技能防止撑爆日常聊天上下文，全部 41 个技能及参考手册经 `kelin_skill` 按需加载；`pre_tool_call` 复用 `hooks/pre-tool-use.mjs --host hermes` 并对异常 fail-closed，`pre_verify` 仅在已接入 `.kelin/` 的仓库改码且缺少匹配指纹的 `VERIFIED` 回执时提醒 1 次。
 - **共用**：SKILL_DIR 是模型替换的占位符（"本 skill 目录"），不是环境变量——skill 文本里必须保留这句解释。
+
+
+## 跨助手的计划和交付检查
+
+五个入口共用阶段推进、开发委托和交付预检。计划版本变化后需要独立复审，新改动需要新验收。Codex 及仅通过技能链接安装的助手依靠这些命令做检查。原生 Antigravity、ZCode、WorkBuddy 和 Hermes 还会检查支持的文件编辑工具，计划与回执可以继续写入项目的 `.kelin/`，任意终端写入不在文件编辑钩子的覆盖范围。
+
+2026-12-17 回归用例见 `skills/kelin-verify-stack/tests/consistency.test.mjs`，覆盖委托、模拟宿主写入与交付预检。磁盘安装检测和已授权的定向同步见 [kelin-verify-stack](../skills/kelin-verify-stack/SKILL.md)。检查安装文件无法证明某个已打开的会话已重新加载插件。

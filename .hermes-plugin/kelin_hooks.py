@@ -128,9 +128,9 @@ def _prepare_hook_checks(tool_name: str, args: dict[str, Any], task_id: str = ""
 
 
 def on_pre_tool_call(tool_name: str = "", args: Any = None, task_id: str = "", **_: Any) -> dict[str, str] | None:
-    """Run kelin-safety before terminal/write_file/patch when safety mode is active."""
+    """Check workflow writes even if optional shell safety is disabled."""
     mode = rt.read_safety_mode()
-    if mode == "off" or tool_name not in GUARDED_TOOLS:
+    if tool_name not in GUARDED_TOOLS or (mode == "off" and tool_name == "terminal"):
         return None
     tool_args = args if isinstance(args, dict) else {}
     first_approve: dict[str, str] | None = None

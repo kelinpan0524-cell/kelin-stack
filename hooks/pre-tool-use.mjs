@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync } from 'node:fs';
+import { checkWorkflow } from '../skills/kelin-plan/scripts/workflow.mjs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { decide, discoverRedirectFreezeHints, resolveRedirectTargets } from '../skills/kelin-safety/scripts/check-command.mjs';
@@ -41,7 +42,6 @@ const agyEnvHint =
   !process.env.CLAUDE_PLUGIN_ROOT;
 
 const MODE = safetyMode();
-if (MODE === 'off' && !explicitAgy && !explicitHermes && !agyEnvHint) process.exit(0);
 
 let raw = '';
 process.stdin.setEncoding('utf8');
@@ -67,12 +67,6 @@ if (!input || typeof input !== 'object' || Array.isArray(input)) invalidExit();
 const isAgy =
   explicitAgy ||
   (!hostArg && (Boolean(input.toolCall) || Array.isArray(input.workspacePaths) || agyEnvHint));
-
-if (MODE === 'off') {
-  if (explicitHermes) process.stdout.write(JSON.stringify({ decision: 'allow', reason: '' }));
-  else if (isAgy) agyDefer();
-  process.exit(0);
-}
 
 const toolCall = input.toolCall && typeof input.toolCall === 'object' && !Array.isArray(input.toolCall) ? input.toolCall : null;
 const rawArgs = toolCall?.args ?? input.tool_input ?? input.toolInput;
@@ -203,7 +197,7 @@ const WRITE_TOOLS = new Set([
 ]);
 
 let result = { decision: 'allow', reason: '' };
-if (SHELL_TOOLS.has(tool)) {
+if (MODE !== 'off' && SHELL_TOOLS.has(tool)) {
   const command = typeof toolArgs.CommandLine === 'string'
     ? toolArgs.CommandLine
     : typeof toolArgs.command === 'string'
@@ -255,10 +249,18 @@ if (SHELL_TOOLS.has(tool)) {
     ...extractPatchTargets(toolArgs.patch),
   ];
   if (!targets.length) {
-    if (freezeRoot) result = decidePath(freezeRoot, '');
+    const check = checkWorkflow(base || freezeRoot || process.cwd());
+    if (check.error) result = { decision: 'deny', reason: check.error };
+    else if (MODE !== 'off' && freezeRoot) result = decidePath(freezeRoot, '');
   } else {
     for (const entry of targets) {
       const resolvedTarget = resolveTarget(base || freezeRoot, entry.target);
+      const check = checkWorkflow(path.dirname(resolvedTarget), { target: resolvedTarget });
+      if (check.error) {
+        result = { decision: 'deny', reason: check.error };
+        break;
+      }
+      if (MODE === 'off') continue;
       const checkRoots = new Set();
       if (freezeRoot) checkRoots.add(freezeRoot);
       for (const r of findFreezeRootsForTarget(resolvedTarget, base || freezeRoot)) checkRoots.add(r);
