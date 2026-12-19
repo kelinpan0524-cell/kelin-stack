@@ -234,6 +234,14 @@ test('0.32.0 -> 0.33.0 Codex copy-upgrade removes retired managed skills, strips
   const manifest = JSON.parse(readFileSync(join(skillsDir, '.kelin-install.json'), 'utf8'));
   assert.deepEqual(manifest.entries, currentSkills);
 
+  // While unmanaged kelin-custom-local remains on disk, inventory still flags drift (never false current)
+  const midRes = spawnSync(process.execPath, [script, '--host', 'codex'], { cwd, env, encoding: 'utf8' });
+  const mid = JSON.parse(midRes.stdout);
+  assert.equal(mid.ok, false, 'unmanaged extra kelin-* dir must keep drift until cleaned');
+  const codexMid = mid.installations.find((row) => row.host === 'codex' && row.kind === 'skills');
+  assert.equal(codexMid?.status, 'drift');
+  assert.ok(codexMid.different.includes('retired:kelin-custom-local'));
+
   // Removing unmanaged dir clears drift -> current
   rmSync(join(skillsDir, 'kelin-custom-local'), { recursive: true, force: true });
   const afterRes = spawnSync(process.execPath, [script, '--host', 'codex'], { cwd, env, encoding: 'utf8' });
@@ -246,4 +254,124 @@ test('0.32.0 -> 0.33.0 Codex copy-upgrade removes retired managed skills, strips
   const sub = spawnSync('bash', ['install.sh', '--host', 'codex', '--scope', 'user', '--subset', 'kelin-plan'], { cwd, env, encoding: 'utf8' });
   assert.equal(sub.status, 0, sub.stderr);
   assert.equal(readdirSync(skillsDir).filter((n) => !n.startsWith('.')).length, 31);
+});
+
+test('install.sh rejects symlinked or invalid source skills without mutating external tests/ dirs (R1-01)', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'kelin-r101-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fakeRepo = join(dir, 'repo');
+  const home = join(dir, 'home');
+  const outsideSkill = join(dir, 'outside-skill');
+  mkdirSync(fakeRepo, { recursive: true });
+  mkdirSync(home, { recursive: true });
+
+  for (const r of ['install.sh', '.antigravity-plugin', 'hooks', 'hooks.json', 'rules', 'assets/logo.svg',
+    'docs/skills.md', 'docs/support-matrix.md', 'skills/kelin-mode', 'skills/kelin-plan', 'skills/kelin-delegate']) {
+    cpSync(join(root, r), join(fakeRepo, r), { recursive: true });
+  }
+  put(join(outsideSkill, 'SKILL.md'), '---\nname: kelin-linked\ndescription: outside\n---\n');
+  put(join(outsideSkill, 'tests/precious.test.mjs'), 'DO NOT DELETE\n');
+
+  const env = { ...process.env, HOME: home };
+
+  // 1a. Symlinked source skill dir rejected by both full Codex copy install and Antigravity native plugin install
+  symlinkSync(outsideSkill, join(fakeRepo, 'skills/kelin-linked'));
+  for (const args of [['--host', 'codex', '--scope', 'user'], ['--host', 'antigravity', '--scope', 'user']]) {
+    const res = spawnSync('bash', ['install.sh', ...args], { cwd: fakeRepo, env, encoding: 'utf8' });
+    assert.notEqual(res.status, 0, `symlinked source skill must fail for ${args.join(' ')}`);
+    assert.equal(readFileSync(join(outsideSkill, 'tests/precious.test.mjs'), 'utf8'), 'DO NOT DELETE\n');
+  }
+  rmSync(join(fakeRepo, 'skills/kelin-linked'), { force: true });
+
+  // 1b. Internal symlink tests/ inside real source skill dir rejected without deleting outside tests/
+  symlinkSync(join(outsideSkill, 'tests'), join(fakeRepo, 'skills/kelin-plan/tests'));
+  for (const args of [['--host', 'codex', '--scope', 'user'], ['--host', 'antigravity', '--scope', 'user']]) {
+    const res = spawnSync('bash', ['install.sh', ...args], { cwd: fakeRepo, env, encoding: 'utf8' });
+    assert.notEqual(res.status, 0, `internal symlink tests/ must fail for ${args.join(' ')}`);
+    assert.equal(readFileSync(join(outsideSkill, 'tests/precious.test.mjs'), 'utf8'), 'DO NOT DELETE\n');
+  }
+  rmSync(join(fakeRepo, 'skills/kelin-plan/tests'), { force: true });
+
+  // 1c. Source skill dir missing SKILL.md rejected uniformly
+  mkdirSync(join(fakeRepo, 'skills/kelin-empty'), { recursive: true });
+  for (const args of [['--host', 'codex', '--scope', 'user'], ['--host', 'antigravity', '--scope', 'user']]) {
+    const res = spawnSync('bash', ['install.sh', ...args], { cwd: fakeRepo, env, encoding: 'utf8' });
+    assert.notEqual(res.status, 0, `skill missing SKILL.md must fail for ${args.join(' ')}`);
+  }
+  rmSync(join(fakeRepo, 'skills/kelin-empty'), { recursive: true, force: true });
+
+  // Clean fakeRepo installs cleanly and filters tests/ at copy time
+  const okCodex = spawnSync('bash', ['install.sh', '--host', 'codex', '--scope', 'user'], { cwd: fakeRepo, env, encoding: 'utf8' });
+  assert.equal(okCodex.status, 0, `${okCodex.stdout}\n${okCodex.stderr}`);
+  assert.equal(existsSync(join(home, '.agents/skills/kelin-delegate/tests')), false);
+  const okAgy = spawnSync('bash', ['install.sh', '--host', 'antigravity', '--scope', 'user'], { cwd: fakeRepo, env, encoding: 'utf8' });
+  assert.equal(okAgy.status, 0, `${okAgy.stdout}\n${okAgy.stderr}`);
+  assert.equal(existsSync(join(home, '.gemini/config/plugins/kelin-stack/skills/kelin-delegate/tests')), false);
+});
+
+test('install.sh blocks symlinked .agents or skills target dirs across Codex/Antigravity without mutating shared 0.32.0 installs (R1-02)', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'kelin-r102-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const home = join(dir, 'home');
+  const sharedParent = join(dir, 'shared-agents');
+  const sharedSkills = join(sharedParent, 'skills');
+  mkdirSync(home, { recursive: true });
+
+  const oldManifest = JSON.stringify({
+    installed_at: '2026-12-18',
+    entries: ['kelin-mode', 'kelin-goal', 'kelin-verify-stack'],
+  }, null, 2) + '\n';
+  put(join(sharedSkills, 'kelin-mode/SKILL.md'), '---\nname: kelin-mode\ndescription: shared\n---\n');
+  put(join(sharedSkills, 'kelin-goal/SKILL.md'), 'SHARED_KEEP\n');
+  put(join(sharedSkills, 'kelin-verify-stack/SKILL.md'), 'SHARED_KEEP_VS\n');
+  put(join(sharedSkills, '.kelin-install.json'), oldManifest);
+
+  const env = { ...process.env, HOME: home };
+  const assertSharedIntact = (ctx) => {
+    assert.equal(readFileSync(join(sharedSkills, 'kelin-goal/SKILL.md'), 'utf8'), 'SHARED_KEEP\n', ctx);
+    assert.equal(readFileSync(join(sharedSkills, 'kelin-verify-stack/SKILL.md'), 'utf8'), 'SHARED_KEEP_VS\n', ctx);
+    assert.equal(readFileSync(join(sharedSkills, '.kelin-install.json'), 'utf8'), oldManifest, ctx);
+  };
+
+  // 2a. Project .agents symlinked to sharedParent
+  const projA = join(dir, 'proj-a');
+  mkdirSync(projA, { recursive: true });
+  symlinkSync(sharedParent, join(projA, '.agents'));
+  for (const extra of [
+    ['--host', 'codex', '--scope', 'project', '--path', projA],
+    ['--host', 'codex', '--scope', 'project', '--path', projA, '--dry-run'],
+    ['--host', 'codex', '--scope', 'project', '--path', projA, '--uninstall'],
+    ['--host', 'antigravity', '--scope', 'project', '--path', projA],
+  ]) {
+    const res = spawnSync('bash', [join(root, 'install.sh'), ...extra], { cwd: root, env, encoding: 'utf8' });
+    assert.notEqual(res.status, 0, `symlinked .agents must fail: ${extra.join(' ')}`);
+    assertSharedIntact(`projA ${extra.join(' ')}`);
+  }
+
+  // 2b. Project .agents/skills symlinked directly to sharedSkills
+  const projB = join(dir, 'proj-b');
+  mkdirSync(join(projB, '.agents'), { recursive: true });
+  symlinkSync(sharedSkills, join(projB, '.agents/skills'));
+  for (const extra of [
+    ['--host', 'codex', '--scope', 'project', '--path', projB],
+    ['--host', 'codex', '--scope', 'project', '--path', projB, '--subset', 'kelin-mode'],
+    ['--host', 'antigravity', '--scope', 'project', '--path', projB],
+  ]) {
+    const res = spawnSync('bash', [join(root, 'install.sh'), ...extra], { cwd: root, env, encoding: 'utf8' });
+    assert.notEqual(res.status, 0, `symlinked .agents/skills must fail: ${extra.join(' ')}`);
+    assertSharedIntact(`projB ${extra.join(' ')}`);
+  }
+
+  // 2c. User-scope ~/.agents/skills and ~/.gemini/config/skills symlinked to sharedSkills
+  mkdirSync(join(home, '.agents'), { recursive: true });
+  symlinkSync(sharedSkills, join(home, '.agents/skills'));
+  const userCodex = spawnSync('bash', [join(root, 'install.sh'), '--host', 'codex', '--scope', 'user'], { cwd: root, env, encoding: 'utf8' });
+  assert.notEqual(userCodex.status, 0, 'symlinked ~/.agents/skills must fail');
+  assertSharedIntact('user codex');
+
+  mkdirSync(join(home, '.gemini/config'), { recursive: true });
+  symlinkSync(sharedSkills, join(home, '.gemini/config/skills'));
+  const userAgySub = spawnSync('bash', [join(root, 'install.sh'), '--host', 'antigravity', '--scope', 'user', '--subset', 'kelin-mode'], { cwd: root, env, encoding: 'utf8' });
+  assert.notEqual(userAgySub.status, 0, 'symlinked ~/.gemini/config/skills must fail');
+  assertSharedIntact('user agy subset');
 });
