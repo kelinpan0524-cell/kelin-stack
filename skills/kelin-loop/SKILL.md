@@ -1,6 +1,7 @@
 ---
 name: kelin-loop
 description: 有明确停止条件的循环执行：每轮跑验证、记录证据、判断继续还是停，设预算上限和升级条件，禁止无限重试。用户说“循环跑”“自动迭代”“跑到通过为止”“hillclimb”时使用。
+disable-model-invocation: true
 ---
 
 # 循环执行

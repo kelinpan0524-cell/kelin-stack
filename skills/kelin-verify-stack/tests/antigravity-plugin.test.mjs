@@ -60,7 +60,11 @@ test('install.sh installs clean Antigravity plugin, guards unsafe targets, handl
     assert.equal(existsSync(path.join(pluginDir, 'docs', 'skills.md')), true);
     assert.equal(existsSync(path.join(pluginDir, 'docs', 'support-matrix.md')), true);
     assert.equal(existsSync(path.join(pluginDir, 'skills', 'kelin-mode', 'SKILL.md')), true);
-    assert.equal(existsSync(path.join(pluginDir, 'agents', 'kelin-reviewer.md')), true);
+    assert.equal(existsSync(path.join(pluginDir, 'skills', 'kelin-mode', 'roles', 'worker.md')), true);
+    assert.equal(existsSync(path.join(pluginDir, 'skills', 'kelin-mode', 'roles', 'reviewer.md')), true);
+    assert.equal(existsSync(path.join(pluginDir, 'skills', 'kelin-mode', 'roles', 'verifier.md')), true);
+    assert.equal(existsSync(path.join(pluginDir, 'agents')), false);
+    assert.equal(existsSync(path.join(pluginDir, 'skills', 'kelin-verify-stack', 'tests')), false);
     assert.equal(existsSync(path.join(pluginDir, '.git')), false);
     assert.equal(existsSync(path.join(pluginDir, 'hooks', 'hooks.json')), false);
 
@@ -70,7 +74,7 @@ test('install.sh installs clean Antigravity plugin, guards unsafe targets, handl
       assert.equal(validated.status, 0, validated.stdout + validated.stderr);
       const report = JSON.parse(validated.stdout);
       assert.equal(report.findings?.length ?? 0, 0, JSON.stringify(report.findings));
-      assert.equal(report.components?.agents, 3);
+      assert.equal(report.components?.agents, 0);
       assert.equal(report.components?.hooks, 2);
       assert.equal(report.components?.rules, 1);
       assert.ok((report.components?.skills ?? 0) >= 40);
@@ -184,10 +188,47 @@ test('install.sh installs clean Antigravity plugin, guards unsafe targets, handl
     assert.equal(routedCopy.status, 0, routedCopy.stderr);
     assert.equal(JSON.parse(routedCopy.stdout).mode, 'fix');
 
-    // --subset kelin-verify-stack includes kelin-plan so plan_valid runs inside copied subset
-    const vsSubset = spawnSync('bash', [installer, '--host', 'codex', '--scope', 'project', '--path', fakeHome, '--subset', 'kelin-verify-stack'], { encoding: 'utf8', env });
+    // --subset kelin-verify-stack includes kelin-plan + kelin-docs so offline-check runs cleanly inside copied subset
+    const vsProj = path.join(fakeHome, 'vs-subset-proj');
+    await mkdir(vsProj, { recursive: true });
+    const vsSubset = spawnSync('bash', [installer, '--host', 'codex', '--scope', 'project', '--path', vsProj, '--subset', 'kelin-verify-stack'], { encoding: 'utf8', env });
     assert.equal(vsSubset.status, 0, vsSubset.stdout + vsSubset.stderr);
-    assert.equal(existsSync(path.join(copiedSkillsDir, 'kelin-plan', 'scripts', 'check-plan.mjs')), true);
+    const vsSkillsDir = path.join(vsProj, '.agents', 'skills');
+    assert.equal(existsSync(path.join(vsSkillsDir, 'kelin-plan', 'scripts', 'check-plan.mjs')), true);
+    assert.equal(existsSync(path.join(vsSkillsDir, 'kelin-docs', 'scripts', 'sync-openai-yaml.mjs')), true);
+    const offlineSub = spawnSync(process.execPath, [path.join(vsSkillsDir, 'kelin-verify-stack', 'scripts', 'offline-check.mjs'), '--root', repo], { encoding: 'utf8', env });
+    assert.equal(offlineSub.status, 0, offlineSub.stdout + offlineSub.stderr);
+
+    // --subset kelin-review includes kelin-mode so roles/reviewer.md & verifier.md are present
+    const revProj = path.join(fakeHome, 'review-subset-proj');
+    await mkdir(revProj, { recursive: true });
+    const revSubset = spawnSync('bash', [installer, '--host', 'codex', '--scope', 'project', '--path', revProj, '--subset', 'kelin-review'], { encoding: 'utf8', env });
+    assert.equal(revSubset.status, 0, revSubset.stdout + revSubset.stderr);
+    const revSkillsDir = path.join(revProj, '.agents', 'skills');
+    assert.equal(existsSync(path.join(revSkillsDir, 'kelin-mode', 'roles', 'reviewer.md')), true);
+    assert.equal(existsSync(path.join(revSkillsDir, 'kelin-mode', 'roles', 'verifier.md')), true);
+
+    const delProj = path.join(fakeHome, 'delegate-subset-proj');
+    await mkdir(delProj, { recursive: true });
+    const delSubset = spawnSync('bash', [installer, '--host', 'codex', '--scope', 'project', '--path', delProj, '--subset', 'kelin-delegate'], { encoding: 'utf8', env });
+    assert.equal(delSubset.status, 0, delSubset.stdout + delSubset.stderr);
+    const delSkillsDir = path.join(delProj, '.agents', 'skills');
+    const delRun = spawnSync(process.execPath, [path.join(delSkillsDir, 'kelin-delegate', 'scripts', 'delegate.mjs'), 'status'], { encoding: 'utf8', env });
+    assert.equal(delRun.status, 0, delRun.stdout + delRun.stderr);
+    const agyJobsCheck = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', `import * as agyJobs from ${JSON.stringify(path.join(delSkillsDir, 'kelin-delegate', 'scripts', 'agy-jobs.mjs'))}; console.log(Object.keys(agyJobs).length > 0);`],
+      { encoding: 'utf8', env },
+    );
+    assert.equal(agyJobsCheck.status, 0, agyJobsCheck.stderr);
+    assert.equal(agyJobsCheck.stdout.trim(), 'true');
+    const wfCheck = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', `import { checkWorkflow } from ${JSON.stringify(path.join(delSkillsDir, 'kelin-plan', 'scripts', 'workflow.mjs'))}; console.log(typeof checkWorkflow);`],
+      { encoding: 'utf8', env },
+    );
+    assert.equal(wfCheck.status, 0, wfCheck.stderr);
+    assert.equal(wfCheck.stdout.trim(), 'function');
   } finally {
     await rm(fakeHome, { recursive: true, force: true });
   }

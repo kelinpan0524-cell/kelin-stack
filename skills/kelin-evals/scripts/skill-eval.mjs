@@ -71,21 +71,76 @@ for (const name of readdirSync(skillsDir)) {
   });
 }
 
+let positiveCount = 0;
+let negativeCount = 0;
 const triggerFile = path.join(root, 'evals', 'trigger-evals.json');
 if (existsSync(triggerFile)) {
-  const cases = JSON.parse(readFileSync(triggerFile, 'utf8')).cases || [];
+  let payload;
+  try {
+    payload = JSON.parse(readFileSync(triggerFile, 'utf8'));
+  } catch (error) {
+    add('trigger-invalid-json', error.message);
+    payload = {};
+  }
+  const cases = Array.isArray(payload.cases) ? payload.cases : [];
+  if (payload.cases !== undefined && !Array.isArray(payload.cases)) {
+    add('trigger-cases-invalid', 'cases must be an array');
+  }
+  const positiveCues = [];
   for (const item of cases) {
-    const skill = skills.find((entry) => entry.name === item.expect);
+    positiveCount += 1;
+    if (typeof item?.query !== 'string' || !item.query.trim()) {
+      add('trigger-missing-query', `${item?.expect || 'unknown'}: missing query`);
+    }
+    const skill = skills.find((entry) => entry.name === item?.expect);
     if (!skill) {
-      add('trigger-missing-skill', item.expect);
+      add('trigger-missing-skill', String(item?.expect || 'missing'));
       continue;
     }
-    const cues = Array.isArray(item.cues) ? item.cues : [];
-    if (!cues.length) add('trigger-no-cues', `${item.expect}: ${item.query}`);
-    else if (!cues.some((cue) => skill.description.includes(cue))) add('trigger-cue-missing', `${item.expect}: ${item.query}`);
+    const cues = Array.isArray(item.cues) ? item.cues.filter((cue) => typeof cue === 'string' && cue.trim()) : [];
+    if (!cues.length) {
+      add('trigger-no-cues', `${item.expect}: ${item.query || ''}`);
+    } else {
+      if (!cues.some((cue) => skill.description.includes(cue))) {
+        add('trigger-cue-missing', `${item.expect}: ${item.query || ''}`);
+      }
+      for (const cue of cues) positiveCues.push({ expect: item.expect, cue });
+    }
+  }
+
+  if (payload.negativeCases !== undefined) {
+    if (!Array.isArray(payload.negativeCases)) {
+      add('negative-cases-invalid', 'negativeCases must be an array');
+    } else {
+      for (const neg of payload.negativeCases) {
+        negativeCount += 1;
+        const query = typeof neg?.query === 'string' ? neg.query.trim() : '';
+        if (!query) add('negative-missing-query', 'negative case missing query');
+        if (neg?.expect !== null) add('negative-expect-not-null', `${query || 'unknown'}: expect must be null`);
+        if (typeof neg?.reason !== 'string' || !neg.reason.trim()) {
+          add('negative-missing-reason', `${query || 'unknown'}: missing reason`);
+        }
+        if (query) {
+          const queryLower = query.toLowerCase();
+          for (const { expect: skillName, cue } of positiveCues) {
+            if (queryLower.includes(cue.toLowerCase())) {
+              add('negative-cue-collision', `${skillName} cue matched negative query: ${query}`);
+            }
+          }
+        }
+      }
+    }
   }
 }
 
-const result = { ok: problems.length === 0, root, skills: skills.length, problems };
+const result = {
+  ok: problems.length === 0,
+  root,
+  skills: skills.length,
+  positiveCases: positiveCount,
+  negativeCases: negativeCount,
+  note: 'static cue check only; does not replace live host trigger verification',
+  problems,
+};
 console.log(JSON.stringify(result, null, 2));
 process.exit(result.ok ? 0 : 1);

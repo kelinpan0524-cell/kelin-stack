@@ -1,6 +1,7 @@
 ---
 name: kelin-evals
 description: 给 skill 自己做验收：静态检查结构、描述触发词、引用文件和长度；用真实语料测“该不该触发”；决定什么时候用 hook、什么时候用 AGENTS.md 和 CI。用户说“skill 有没有测过”“加个 eval”“这条规则要不要做成 hook”时使用。
+disable-model-invocation: true
 ---
 
 # Skill 验收
@@ -73,7 +74,7 @@ node "$SKILL_DIR"/scripts/drift-check.mjs --root .
 
 检查规则：`expect` 指向的 skill 必须存在，且它的 description 至少包含一个 `cues`。这能抓到“描述被改得不再提这个场景”的退化。
 
-负样本（不该触发）目前靠人审，脚本不做语义打分。
+负样本放在 `negativeCases`（`{ query, expect: null, reason }`），`skill-eval.mjs` 校验结构完整与静态触发词零误撞；静态检查不替代宿主真实触发验收。
 
 ## 什么时候加 hook
 

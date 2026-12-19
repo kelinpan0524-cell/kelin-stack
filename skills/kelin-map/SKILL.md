@@ -1,6 +1,7 @@
 ---
 name: kelin-map
 description: 给代码库建立“功能地图”：哪些路径归哪个功能、每个功能怎么验证。产出机器可读的 feature-map.json 和人读的 feature-map.md，让“改哪测哪”可计算。用户说“功能地图”“改哪要测什么”“建个 path 到功能的映射”时使用。
+disable-model-invocation: true
 ---
 
 # 功能地图

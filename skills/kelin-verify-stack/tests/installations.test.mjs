@@ -36,10 +36,12 @@ function fixture(t) {
     return result;
   };
   for (const r of [script, '.antigravity-plugin', '.zcode-plugin', '.hermes-plugin', '.codebuddy-plugin',
-    '.claude-plugin', 'install.sh', 'hooks', 'hooks.json', 'rules', 'assets/logo.svg', 'agents',
+    '.claude-plugin', 'install.sh', 'hooks', 'hooks.json', 'rules', 'assets/logo.svg',
     'skills/kelin-mode', 'skills/kelin-delegate', 'skills/kelin-verify-stack/SKILL.md']) {
     cpSync(join(root, r), join(cwd, r), { recursive: true });
   }
+  put(join(cwd, 'skills/kelin-delegate/agents/openai.yaml'), 'policy:\n  allow_implicit_invocation: false\n');
+  put(join(cwd, 'skills/kelin-verify-stack/tests/fixture.test.mjs'), 'export {};\n');
   const version = JSON.parse(readFileSync(join(cwd, '.zcode-plugin/plugin.json'))).version;
   git('init', '-q');
   git('add', '.');
@@ -70,10 +72,29 @@ test('read-only inventory locates registered copies and skill links, ignoring st
     mkdirSync(join(home, host, 'skills'), { recursive: true });
     symlinkSync(join(cwd, 'skills/kelin-mode'), join(home, host, 'skills/kelin-mode'));
   }
+  assert.equal(existsSync(join(home, agy, 'agents')), false);
+  assert.equal(existsSync(join(home, agy, 'skills/kelin-mode/roles/worker.md')), true);
+  assert.equal(existsSync(join(home, agy, 'skills/kelin-delegate/agents/openai.yaml')), true);
+  assert.equal(existsSync(join(home, agy, 'skills/kelin-verify-stack/tests')), false);
+  const wbPlugin = join(home, '.workbuddy/plugins/marketplaces/kelin-stack-market/plugins/kelin-stack');
+  assert.equal(existsSync(join(wbPlugin, 'agents/kelin-worker.md')), true);
+  assert.equal(existsSync(join(wbPlugin, 'agents/kelin-reviewer.md')), true);
+  assert.equal(existsSync(join(wbPlugin, 'skills/kelin-delegate/agents/openai.yaml')), true);
+  assert.equal(existsSync(join(wbPlugin, 'skills/kelin-verify-stack/tests')), false);
   const first = run();
   assert.equal(first.ok, true, JSON.stringify(first));
   assert.equal(first.installations.length, 10);
   assert.ok(first.installations.every(row => row.version === version));
+  put(join(home, agy, 'skills/kelin-delegate/agents/openai.yaml'), 'drifted\n');
+  const yamlDrift = run('--host', 'antigravity');
+  assert.equal(yamlDrift.ok, false);
+  assert.ok(yamlDrift.installations.some(row => row.kind === 'native' && row.different.includes('skills/kelin-delegate/agents/openai.yaml')));
+  put(join(home, agy, 'skills/kelin-delegate/agents/openai.yaml'), readFileSync(join(cwd, 'skills/kelin-delegate/agents/openai.yaml'), 'utf8'));
+  put(join(wbPlugin, 'skills/kelin-mode/roles/worker.md'), 'drifted\n');
+  const roleDrift = run('--host', 'workbuddy');
+  assert.equal(roleDrift.ok, false);
+  assert.ok(roleDrift.installations.some(row => row.kind === 'native' && row.different.includes('skills/kelin-mode/roles/worker.md')));
+  put(join(wbPlugin, 'skills/kelin-mode/roles/worker.md'), readFileSync(join(cwd, 'skills/kelin-mode/roles/worker.md'), 'utf8'));
   for (const location of [join(zcache, version), join(ccache, version)]) put(join(location, marker), 'unexpected');
   const drift = run();
   assert.equal(drift.ok, false);

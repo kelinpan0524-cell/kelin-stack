@@ -1,6 +1,7 @@
 ---
 name: kelin-benchmark
 description: 报性能数字前先取证：瓶颈是什么、有没有调优、是否可复现、端到端是否有意义。至少交替跑 5 次，报中位数和范围，结论只允许 faster/slower/no measurable difference/inconclusive。用户说“快了多少”“性能对比”“有没有变慢”“benchmark”时使用。
+disable-model-invocation: true
 ---
 
 # 性能数字取证

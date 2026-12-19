@@ -1,6 +1,7 @@
 ---
 name: kelin-blast-radius
 description: 改动前算影响面：谁调用、谁依赖这份数据、哪些测试覆盖、哪些外部系统会受影响、回滚代价多大。用户说“影响面”“改了会挂什么”“能不能安全改”时使用。
+disable-model-invocation: true
 ---
 
 # 影响面

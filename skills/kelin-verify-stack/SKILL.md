@@ -1,6 +1,7 @@
 ---
 name: kelin-verify-stack
 description: 验证一个 ZCode 插件是不是真的能用。先体检环境，再按改动路径算出该测哪些功能，然后真的开无头 ZCode 会话调用 skill、跑插件自带脚本，用机器断言和哈希回执给结论。默认验证 kelin-stack 自己。用户说“验证插件”“跑一遍全流程”“这个 skill 真的能加载吗”时使用。
+disable-model-invocation: true
 ---
 
 # kelin-verify-stack

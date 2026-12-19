@@ -1,6 +1,7 @@
 ---
 name: kelin-goal
 description: 把一句模糊的“做成 X”变成可判定的目标契约：完成条件、约束、检查点、谁拍板。也用于“我想跑 goal 但说不清要什么”：先给草稿，只问三个问题，写好 goal 和 plan，再给出可粘贴的 /goal 命令。用户说“定个目标”“跑 goal”“这次要做到什么程度”“验收标准是什么”时使用。
+disable-model-invocation: true
 ---
 
 # 目标契约

@@ -1,6 +1,7 @@
 ---
 name: kelin-unslop
 description: 去掉文字里的 AI 味：套话、三段式、假对立、抽象大词、过度对冲、装饰性 emoji、聊天腔。用于 README、PRD、PR 正文、提交信息、界面文案。用户说“太 AI 了”“说人话”“润色一下”“去掉套话”时使用。
+disable-model-invocation: true
 ---
 
 # 去 AI 味

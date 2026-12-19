@@ -1,6 +1,7 @@
 ---
 name: kelin-principles
 description: kelin-stack 的操作底线，十条。动手前读一遍，尤其是“先证明再说完成”“部署要人点头”“真实数据不入库”。用户说“按原则来”“检查下有没有违反原则”时使用。
+disable-model-invocation: true
 ---
 
 # 十条原则

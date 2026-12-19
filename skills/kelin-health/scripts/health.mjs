@@ -6,13 +6,20 @@ import path from 'node:path';
 const args = process.argv.slice(2);
 const rootIndex = args.indexOf('--root');
 const root = path.resolve(rootIndex >= 0 && args[rootIndex + 1] ? args[rootIndex + 1] : process.cwd());
-const testsDir = path.join(root, 'skills', 'kelin-verify-stack', 'tests');
-const testFiles = existsSync(testsDir)
-  ? readdirSync(testsDir).filter((file) => file.endsWith('.test.mjs')).sort().map((file) => path.join('skills', 'kelin-verify-stack', 'tests', file))
-  : [];
+const skillsDir = path.join(root, 'skills');
+const testFiles = [];
+if (existsSync(skillsDir)) {
+  for (const skill of readdirSync(skillsDir).sort()) {
+    const testsDir = path.join(skillsDir, skill, 'tests');
+    if (!existsSync(testsDir)) continue;
+    for (const file of readdirSync(testsDir).filter((f) => f.endsWith('.test.mjs')).sort()) {
+      testFiles.push(path.join('skills', skill, 'tests', file));
+    }
+  }
+}
 
 const candidates = [
-  ...(testFiles.length ? [{ id: 'unit-tests', args: ['--test', ...testFiles], needs: 'skills/kelin-verify-stack/tests' }] : []),
+  ...(testFiles.length ? [{ id: 'unit-tests', args: ['--test', ...testFiles], needs: 'skills' }] : []),
   { id: 'offline', args: ['skills/kelin-verify-stack/scripts/offline-check.mjs'], needs: 'skills/kelin-verify-stack/scripts/offline-check.mjs' },
   { id: 'skill-eval', args: ['skills/kelin-evals/scripts/skill-eval.mjs', '--root', '.'], needs: 'skills/kelin-evals/scripts/skill-eval.mjs' },
   { id: 'neat', args: ['skills/kelin-neat/scripts/neat-check.mjs', 'neat.json'], needs: 'skills/kelin-neat/scripts/neat-check.mjs' },
@@ -38,6 +45,14 @@ for (const candidate of candidates) {
 }
 
 const failed = checks.filter((check) => !check.ok);
-const result = { root, ok: failed.length === 0, total: checks.length, failed: failed.map((check) => check.id), checks };
+const ok = checks.length > 0 && failed.length === 0;
+const result = {
+  root,
+  ok,
+  total: checks.length,
+  failed: checks.length === 0 ? ['no-checks-found'] : failed.map((check) => check.id),
+  ...(checks.length === 0 ? { error: 'no kelin-stack self-check targets found under root' } : {}),
+  checks,
+};
 console.log(JSON.stringify(result, null, 2));
 process.exit(result.ok ? 0 : 1);

@@ -4,7 +4,8 @@
       "query": "不知道下一步做什么，帮我把这个需求全自动做完",
       "expect": "kelin-mode",
       "cues": [
-        "自动编排"
+        "自动编排",
+        "九条剧本"
       ]
     },
     {
@@ -89,7 +90,8 @@
       "query": "跑个验收，别只说做好了",
       "expect": "kelin-verify",
       "cues": [
-        "验收断言"
+        "验收断言",
+        "跑个验收"
       ]
     },
     {
@@ -103,7 +105,8 @@
       "query": "交付前审一下，有没有坑",
       "expect": "kelin-review",
       "cues": [
-        "P0-P3"
+        "P0-P3",
+        "有没有坑"
       ]
     },
     {
@@ -166,7 +169,8 @@
       "query": "开个 PR，把这次改动交付掉",
       "expect": "kelin-ship",
       "cues": [
-        "一任务一分支"
+        "一任务一分支",
+        "开 PR"
       ]
     },
     {
@@ -280,6 +284,81 @@
       "cues": [
         "深度调研"
       ]
+    },
+    {
+      "query": "看看分支看板，哪些本地分支已经进主干可以清理",
+      "expect": "kelin-branches",
+      "cues": [
+        "分支看板"
+      ]
+    },
+    {
+      "query": "把这个审查任务交给 codex 审，带回结构化结果",
+      "expect": "kelin-delegate",
+      "cues": [
+        "委托给外部 CLI",
+        "交给 codex 审"
+      ]
+    },
+    {
+      "query": "先别急着写代码，拷问我一下把这个方案想透",
+      "expect": "kelin-grill",
+      "cues": [
+        "拷问我",
+        "把这事想透"
+      ]
+    }
+  ],
+  "negativeCases": [
+    {
+      "query": "HTTP 429 和 503 状态码的区别是什么",
+      "expect": null,
+      "reason": "pure concept explanation, no engineering workflow needed"
+    },
+    {
+      "query": "把这段英文邮件翻译成自然一点的中文",
+      "expect": null,
+      "reason": "general translation outside repo workflow"
+    },
+    {
+      "query": "JavaScript 里 Map 和 WeakMap 在内存回收上有什么不同",
+      "expect": null,
+      "reason": "language concept Q&A, no task or code change"
+    },
+    {
+      "query": "帮我算一下 1280 乘以 0.85 再加 13% 税率是多少",
+      "expect": null,
+      "reason": "simple arithmetic calculation"
+    },
+    {
+      "query": "SQL 里 LEFT JOIN 和 INNER JOIN 各自返回什么行",
+      "expect": null,
+      "reason": "pure SQL concept question"
+    },
+    {
+      "query": "把这份 JSON 格式化缩进成 2 个空格并按 key 排序",
+      "expect": null,
+      "reason": "one-off text formatting, no repo modification"
+    },
+    {
+      "query": "写一个正则匹配 YYYY-MM-DD 格式的日期字符串",
+      "expect": null,
+      "reason": "standalone regex snippet outside repo workflow"
+    },
+    {
+      "query": "解释一下 Git 里的 cherry-pick 命令干什么用的",
+      "expect": null,
+      "reason": "git concept explanation only, not inspecting repo branches"
+    },
+    {
+      "query": "Linux 里 tar -xzf 和 tar -czf 两个参数分别是什么意思",
+      "expect": null,
+      "reason": "CLI flag explanation, no execution or audit"
+    },
+    {
+      "query": "把下面 5 条会议要点按时间顺序整理成待办列表",
+      "expect": null,
+      "reason": "general personal note organization outside engineering workflow"
     }
   ]
 }

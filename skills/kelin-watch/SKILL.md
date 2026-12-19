@@ -1,6 +1,7 @@
 ---
 name: kelin-watch
 description: PR/CI 值守：轮询检查状态，把失败分成代码、环境、网络、权限四类，只报新出现的问题，并给出该修、该重跑还是该找人。用户说“盯着这个 PR”“CI 挂了看看”“watch 一下”时使用。
+disable-model-invocation: true
 ---
 
 # 值守

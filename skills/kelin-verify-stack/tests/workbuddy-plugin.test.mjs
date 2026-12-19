@@ -38,6 +38,7 @@ test('WorkBuddy native manifest, marketplace, hooks, run-node.sh, and classify m
   assert.equal(wb.version, zcode.version);
   assert.equal(wb.version, claude.version);
   assert.equal(wb.hooks, './hooks/workbuddy-hooks.json');
+  assert.equal(wb.agents, undefined);
   assert.equal(market.name, 'kelin-stack-market');
   assert.equal(market.metadata?.version, wb.version);
   assert.ok(market.plugins.some((p) => p.name === 'kelin-stack' && p.version === wb.version));
@@ -222,7 +223,11 @@ test('install.sh WorkBuddy native plugin installs cleanly without touching host 
     assert.equal(existsSync(path.join(pluginDir, 'hooks', 'pre-tool-use.mjs')), true);
     assert.equal(existsSync(path.join(pluginDir, 'rules', 'kelin-stack.mdc')), false);
     assert.equal(existsSync(path.join(pluginDir, 'skills', 'kelin-mode', 'SKILL.md')), true);
+    assert.equal(existsSync(path.join(pluginDir, 'skills', 'kelin-mode', 'roles', 'worker.md')), true);
+    assert.equal(existsSync(path.join(pluginDir, 'skills', 'kelin-verify-stack', 'tests')), false);
+    assert.equal(existsSync(path.join(pluginDir, 'agents', 'kelin-worker.md')), true);
     assert.equal(existsSync(path.join(pluginDir, 'agents', 'kelin-reviewer.md')), true);
+    assert.equal(existsSync(path.join(pluginDir, 'agents', 'kelin-verifier.md')), true);
     assert.equal(existsSync(path.join(pluginDir, '.git')), false);
     assert.equal(existsSync(path.join(pluginDir, 'hooks.json')), false);
 
@@ -231,15 +236,26 @@ test('install.sh WorkBuddy native plugin installs cleanly without touching host 
     assert.equal(readFileSync(settingsFile, 'utf8'), origSettings);
     assert.equal(statSync(settingsFile).mode & 0o777, 0o600);
 
-    // Staged plugin.json must omit custom hooks override so default hooks/hooks.json loads once without duplication
+    // Staged plugin.json must omit custom hooks override and declare generated ./agents
     const stagedMeta = JSON.parse(readFileSync(path.join(pluginDir, '.codebuddy-plugin', 'plugin.json'), 'utf8'));
     assert.equal(stagedMeta.hooks, undefined);
+    assert.equal(stagedMeta.agents, './agents');
 
-    // Staged agent frontmatter must satisfy kebab-case name + inherit model + color
+    // Staged agent frontmatter must satisfy kebab-case name + inherit model + color + rewritten relative links
     const reviewerMd = readFileSync(path.join(pluginDir, 'agents', 'kelin-reviewer.md'), 'utf8');
     assert.match(reviewerMd, /^name: kelin-reviewer$/m);
     assert.match(reviewerMd, /^model: inherit$/m);
     assert.match(reviewerMd, /^color: cyan$/m);
+    assert.match(reviewerMd, /\.\.\/skills\/kelin-review\/references\/noise-triage\.md/);
+    assert.doesNotMatch(reviewerMd, /\.\.\/\.\.\/kelin-review\//);
+    const workerMd = readFileSync(path.join(pluginDir, 'agents', 'kelin-worker.md'), 'utf8');
+    assert.match(workerMd, /^name: kelin-worker$/m);
+    assert.match(workerMd, /^model: inherit$/m);
+    assert.match(workerMd, /^color: blue$/m);
+    const verifierMd = readFileSync(path.join(pluginDir, 'agents', 'kelin-verifier.md'), 'utf8');
+    assert.match(verifierMd, /^name: kelin-verifier$/m);
+    assert.match(verifierMd, /^model: inherit$/m);
+    assert.match(verifierMd, /^color: green$/m);
 
     // Concurrent installs and install+uninstall serialized via flock must leave a consistent state
     const [c1, c2] = await Promise.all([

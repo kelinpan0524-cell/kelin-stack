@@ -1,5 +1,14 @@
 # Changelog
 
+# 0.32.0（2026-12-19）
+
+大幅压低四宿主开场固定上下文、收口角色卡真源、松绑低风险单文件小修并清零本地高危门禁缺陷（零路径搬迁、零破坏 `hermes-kelin-lead` 跨仓契约）：
+
+- **四宿主统一「4 核心常驻 + 37 静音按需」开场瘦身**：仅保留 `kelin-mode`、`kelin-verify`、`kelin-review`、`kelin-ship` 四个核心入口常驻（描述均收紧至 ≤80 字），其余 37 个专职技能统一写入裸 YAML 布尔值 `disable-model-invocation: true`（适配 WorkBuddy Desktop 5.3.14 / CodeBuddy CLI 2.115.0 `app.asar` 类型要求）并配套生成 37 份 `skills/<name>/agents/openai.yaml`（`allow_implicit_invocation: false`，适配 Codex）；新增 `skills/kelin-docs/scripts/sync-openai-yaml.mjs` 接入 CI 与 `offline-check.mjs` 按原始 frontmatter 文本拒绝引号字符串 `"true"`/`'true'` 并核查漂移；精简 `rules/AGENTS.md`（6 行）与 `hooks/session-start.mjs`（Antigravity 仅 3 行动态上下文），在 `kelin-mode/SKILL.md` 列出全部 37 个静音技能按 `"$SKILL_DIR"/../<skill>/SKILL.md` 按需读取指引。
+- **角色卡单一真源与安装包瘦身**：角色卡统一收口至 `skills/kelin-mode/roles/{worker,reviewer,verifier}.md`（精简 `worker.md`、去除硬编码模型、补充默认开新子代理与基线旧问题不阻塞、修复 `reviewer.md` 相对链接），删除仓根 `agents/` 与 3 份仓内清单的 `"agents"` 字段；`install.sh` 对 Antigravity 排除顶层 `agents/` 与 `skills/*/tests/` 同时保留 `skills/*/agents/openai.yaml`；`install-workbuddy.mjs` 安装时从 `roles/` 动态生成 `agents/kelin-*.md` 并改写链接；`offline-check.mjs` 与 `installations.mjs` 纳入角色卡与 `openai.yaml` 漂移校验。
+- **低风险单文件 `light` 4 阶段闭环与双开关解耦**：`mode.mjs` 与 `workflow.mjs` 将 `light` 压缩为 `intake → build → verify → done`，单文件低风险小改免 `goal.md`/`plan.md`/`plan-gate.json`，一旦触及跨模块/多文件/权限/数据/`isHighRiskPath` 或已有 `plan.md` 即在路由、初始化、写门禁与阶段检查全链路升档拦截，并在 `light` 的 `verify → done` 前自动执行 `preflight.mjs --strict-gates --no-review`；取消 `build.md`/`ship.md`/`reflect.md`/`refine.md` 空壳日记校验，用 `checkAcceptance` 工作树指纹替换 `refine` 的 `mtimeMs` 锁，兼容映射旧 `light` 阶段；跨 `pre-tool-use.mjs`、`session-start.mjs` 与 `.hermes-plugin/` 解耦 `KELIN_SAFETY`（默认 `off`）与 `KELIN_WORKFLOW_GATE`（默认 `on`，非法值 fail-closed 为 `on`）。
+- **缺陷清零、`/no-prose` P0 规则与评估补齐**：`kelin-health` 改为扫描全部 `skills/*/tests/*.test.mjs` 且 0 匹配时 fail-closed（退出 1），同时从普通业务仓默认 `verify` 路由移除；`kelin-verify-app` 默认输出改为 `.agents/skills`（保留 `--out`）；清理 `kelin-recall`/`kelin-reflect`/`routing.md` 中 `.zcode` 路径残留；在 `kelin-agents`、`kelin-guard`、`routing.md` 落地 `/no-prose` Step 1–2 四条去散文铁律与单源删双份口径；`evals/trigger-evals.json` 补齐 `kelin-branches`/`kelin-delegate`/`kelin-grill`（41/41 全覆盖）与 10 条 `negativeCases`，扩展 `skill-eval.mjs` 静态校验正负样本并新增 `visibility.test.mjs`。
+
 # 0.31.0（2026-12-17）
 
 - agy 支持后台派工，按任务编号查询进度、取回结果。超时或中断后先核对进程与现有改动，再明确续做。保留同步用法和 Hermes 的开发分工。

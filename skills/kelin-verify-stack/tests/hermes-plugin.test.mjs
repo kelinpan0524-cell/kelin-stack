@@ -357,14 +357,44 @@ assert init["ok"] and init["phase"] == "intake", init
 budget = json.loads(ctx.tools["kelin_mode"]["handler"]({"action": "budget"}))
 assert budget["exit_code"] == 0 and isinstance(budget.get("ok"), bool) and 0 <= budget["maxAgents"] <= 2, budget
 
-# 3. pre_tool_call safety + freeze + invalid mode fail-closed
+# 3. pre_tool_call safety + freeze + decoupled KELIN_WORKFLOW_GATE + invalid mode fail-closed
 pre_tool = ctx.hooks["pre_tool_call"]
 os.environ["KELIN_SAFETY"] = "off"
+os.environ.pop("KELIN_WORKFLOW_GATE", None)
 assert pre_tool(tool_name="terminal", args={"command": "rm -rf /", "workdir": str(ws)}) is None
-# An unreviewed plan blocks source edits even with optional safety off.
+# Default KELIN_WORKFLOW_GATE=on blocks source edits (both targeted and empty-target) even with safety off.
 pending_write = pre_tool(tool_name="write_file", args={"path": str(ws / "src/app.js")})
 assert pending_write and pending_write["action"] == "block", pending_write
+os.environ["TERMINAL_CWD"] = str(ws)
+try:
+    pending_empty = pre_tool(tool_name="write_file", args={})
+    assert pending_empty and pending_empty["action"] == "block", pending_empty
+    os.environ["KELIN_WORKFLOW_GATE"] = "bogus-gate"
+    invalid_empty = pre_tool(tool_name="write_file", args={})
+    assert invalid_empty and invalid_empty["action"] == "block", invalid_empty
+    os.environ["KELIN_WORKFLOW_GATE"] = "off"
+    assert pre_tool(tool_name="write_file", args={}) is None
+    os.environ["KELIN_SAFETY"] = "strict"
+    frz_empty = pre_tool(tool_name="write_file", args={})
+    assert frz_empty and frz_empty["action"] == "block", frz_empty
+finally:
+    os.environ.pop("TERMINAL_CWD", None)
+    os.environ.pop("KELIN_WORKFLOW_GATE", None)
+    os.environ["KELIN_SAFETY"] = "off"
 assert pre_tool(tool_name="write_file", args={"path": str(ws / ".kelin/plan.md")}) is None
+# Invalid KELIN_WORKFLOW_GATE fails closed to on.
+os.environ["KELIN_WORKFLOW_GATE"] = "bogus-gate"
+invalid_gate_write = pre_tool(tool_name="write_file", args={"path": str(ws / "src/app.js")})
+assert invalid_gate_write and invalid_gate_write["action"] == "block", invalid_gate_write
+# Explicit KELIN_WORKFLOW_GATE=off skips workflow write-gate without weakening freeze when KELIN_SAFETY=strict.
+os.environ["KELIN_WORKFLOW_GATE"] = "off"
+assert pre_tool(tool_name="write_file", args={"path": str(ws / "src/app.js")}) is None
+os.environ["KELIN_SAFETY"] = "strict"
+assert pre_tool(tool_name="write_file", args={"path": str(ws / "src/app.js")}) is None
+frz_gate_off = pre_tool(tool_name="write_file", args={"path": str(ws / "docs/note.md")})
+assert frz_gate_off and frz_gate_off["action"] == "block", frz_gate_off
+os.environ.pop("KELIN_WORKFLOW_GATE", None)
+os.environ["KELIN_SAFETY"] = "off"
 import hashlib
 plan_body = "test plan"
 (ws / ".kelin/plan.md").write_text(plan_body)

@@ -1,6 +1,7 @@
 ---
 name: kelin-delegate
 description: 把边界清楚的单次任务委托给外部 CLI（codex、antigravity、zcode 无头），带回结构化结果并能续接追问；可按个人、宿主和阶段设置助手、模型、思考强度与时限，按角色记忆交给谁（review 审查、critique 挑刺、diagnose 会诊、implement 实现），读类角色强制只读沙箱。用户说“交给 codex 审”“让另一个模型看看”“双模型会诊”“委托实现”时使用。
+disable-model-invocation: true
 ---
 
 > 命令里的 `$SKILL_DIR` 指本 Skill 所在目录的绝对路径，执行前先替换成实际路径。

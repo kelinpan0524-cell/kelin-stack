@@ -173,7 +173,7 @@ if [[ "$HOST" == "hermes" && "$SCOPE" == "user" && -z "$SUBSET" ]]; then
   exec node "$HERMES_SCRIPT" "${H_ARGS[@]}"
 fi
 
-# WorkBuddy 用户级默认安装完整原生插件市场目录（40 skills + 3 agents + 2 hooks，不修改 WorkBuddy 配置文件）；指定 --subset 时装进 ~/.workbuddy/skills
+# WorkBuddy 用户级默认安装完整原生插件市场目录（全量 skills + 生成 3 agents + 2 hooks，不修改 WorkBuddy 配置文件）；指定 --subset 时装进 ~/.workbuddy/skills
 if [[ "$HOST" == "workbuddy" && "$SCOPE" == "user" && -z "$SUBSET" ]]; then
   WB_SCRIPT="$REPO/skills/kelin-mode/scripts/install-workbuddy.mjs"
   [[ -f "$WB_SCRIPT" ]] || { echo "找不到 ${WB_SCRIPT}"; exit 2; }
@@ -308,8 +308,8 @@ PY
   SKILL_COUNT=$(find "$SRC" -mindepth 2 -maxdepth 2 -name SKILL.md | wc -l | xargs)
   echo "宿主: ${HOST}  范围: ${SCOPE}（原生插件模式）"
   echo "目标目录: ${DEST}"
-  echo "包含组件: manifest(.antigravity-plugin) + ${SKILL_COUNT} skills + agents + rules/AGENTS.md + hooks.json + assets + docs"
-  echo "排除项: .git、.kelin、.github、evals、hooks/hooks.json（ZCode 专用）"
+  echo "包含组件: manifest(.antigravity-plugin) + ${SKILL_COUNT} skills + rules/AGENTS.md + hooks.json + assets + docs"
+  echo "排除项: .git、.kelin、.github、evals、agents、skills/*/tests、hooks/hooks.json（ZCode 专用）"
   if [[ -f "$HOME/.gemini/antigravity-cli/skills/$MANIFEST_NAME" ]]; then
     echo "提示：检测到旧版用户级目录 ${HOME}/.gemini/antigravity-cli/skills 仍有安装清单，可用 ./install.sh --host antigravity --scope user --clean-legacy 单独清理，不影响新装原生插件。"
   fi
@@ -319,7 +319,7 @@ PY
   STAGE="$(mktemp -d "$PLUGINS_ROOT/.kelin-stage.XXXXXX")"
   trap 'rm -rf "$STAGE" 2>/dev/null || true' EXIT
 
-  mkdir -p "$STAGE/.antigravity-plugin" "$STAGE/hooks" "$STAGE/rules" "$STAGE/assets" "$STAGE/skills" "$STAGE/agents" "$STAGE/docs"
+  mkdir -p "$STAGE/.antigravity-plugin" "$STAGE/hooks" "$STAGE/rules" "$STAGE/assets" "$STAGE/skills" "$STAGE/docs"
   cp "$REPO/.antigravity-plugin/plugin.json" "$STAGE/.antigravity-plugin/plugin.json"
   cp "$REPO/hooks.json" "$STAGE/hooks.json"
   cp "$REPO/hooks/session-start.mjs" "$STAGE/hooks/session-start.mjs"
@@ -334,10 +334,11 @@ PY
     [[ -f "$REPO/docs/$doc" ]] && cp "$REPO/docs/$doc" "$STAGE/docs/$doc"
   done
   for d in "$SRC"/kelin-*/; do
-    [[ -d "$d" ]] && cp -R "${d%/}" "$STAGE/skills/"
-  done
-  for f in "$REPO"/agents/*.md; do
-    [[ -f "$f" ]] && cp "$f" "$STAGE/agents/"
+    if [[ -d "$d" ]]; then
+      skill_name="$(basename "$d")"
+      cp -R "${d%/}" "$STAGE/skills/$skill_name"
+      rm -rf "$STAGE/skills/$skill_name/tests"
+    fi
   done
 
   python3 - "$PLUGINS_ROOT" "$DEST" "$STAGE" "$MANIFEST_NAME" "$REPO/.antigravity-plugin/plugin.json" "$LOCK_FILE" <<'PY'
@@ -355,7 +356,7 @@ meta = json.loads(meta_file.read_text(encoding="utf-8"))
     "installed_at": datetime.date.today().isoformat(),
     "mode": "antigravity-plugin",
     "version": meta.get("version", ""),
-    "entries": [".antigravity-plugin", "hooks.json", "hooks", "skills", "agents", "rules", "assets", "docs"],
+    "entries": [".antigravity-plugin", "hooks.json", "hooks", "skills", "rules", "assets", "docs"],
 }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 def open_lock(path_obj):
@@ -478,10 +479,10 @@ deps = {
     "kelin-plan": ["kelin-delegate"],
     "kelin-delegate": ["kelin-plan"],
     "kelin-verify": ["kelin-review", "kelin-verify-stack"],
-    "kelin-review": ["kelin-verify-stack"],
+    "kelin-review": ["kelin-mode", "kelin-verify-stack"],
     "kelin-ship": ["kelin-review", "kelin-verify-stack"],
     "kelin-release": ["kelin-review", "kelin-verify-stack"],
-    "kelin-verify-stack": ["kelin-plan"],
+    "kelin-verify-stack": ["kelin-plan", "kelin-docs"],
     "kelin-ci": ["kelin-agents", "kelin-map", "kelin-verify", "kelin-review", "kelin-guard"],
 }
 seen = []

@@ -1,6 +1,7 @@
 ---
 name: kelin-verify-app
 description: 给项目生成一套本地验证 skill：启动、体检、驱动真实用户路径、留证据、清理，并维护功能地图。用于“这个项目怎么验收”“给仓库做一套可重复验证”“每次都说能跑但没有证据”的场景。
+disable-model-invocation: true
 ---
 
 # 项目级验证 skill
@@ -23,7 +24,7 @@ node "$SKILL_DIR"/scripts/scan-app.mjs --root .
 ```sh
 node "$SKILL_DIR"/scripts/generate.mjs --root .
 ```
-3. **写入**（默认 `.zcode/skills/verify-<app>/`，另选目录加 `--out .agents/skills`；`--help` 看参数）：
+3. **写入**（默认 `.agents/skills/verify-<app>/`，另选目录可传 `--out <目录>` 如 `--out .workbuddy/skills`；`--help` 看参数）：
 ```sh
 node "$SKILL_DIR"/scripts/generate.mjs --root . --write
 ```

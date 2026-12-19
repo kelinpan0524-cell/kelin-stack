@@ -29,7 +29,7 @@ function verifySource(expected) {
   if (!/^[a-f0-9]{40}$/.test(expected) || git('rev-parse', 'HEAD') !== expected ||
       git('rev-parse', '--show-toplevel') !== repo) fail('source commit mismatch');
   if (git('status', '--porcelain', '--untracked-files=all') ||
-      git('ls-files', '--others', '--ignored', '--exclude-standard', '--', 'skills', 'hooks', 'agents', 'rules', 'assets', 'docs', '.hermes-plugin')) {
+      git('ls-files', '--others', '--ignored', '--exclude-standard', '--', 'skills', 'hooks', 'rules', 'assets', 'docs', '.hermes-plugin')) {
     fail('source includes local changes or ignored plugin files');
   }
 }
@@ -178,8 +178,16 @@ function local(chosen, args, sha, version) {
   const files = skills.flatMap(name => {
     const base = 'skills/' + name;
     const scripts = join(repo, base, 'scripts');
-    return [base + '/SKILL.md', ...(existsSync(scripts)
-      ? readdirSync(scripts).filter(f => f.endsWith('.mjs')).map(f => base + '/scripts/' + f) : [])];
+    const roles = join(repo, base, 'roles');
+    const openaiYaml = join(repo, base, 'agents', 'openai.yaml');
+    return [
+      base + '/SKILL.md',
+      ...(existsSync(scripts)
+        ? readdirSync(scripts).filter(f => f.endsWith('.mjs')).map(f => base + '/scripts/' + f) : []),
+      ...(existsSync(roles)
+        ? readdirSync(roles).filter(f => f.endsWith('.md')).map(f => base + '/roles/' + f) : []),
+      ...(existsSync(openaiYaml) ? [base + '/agents/openai.yaml'] : []),
+    ];
   });
   const installations = [];
   for (const host of chosen) {

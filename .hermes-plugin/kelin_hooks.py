@@ -130,6 +130,7 @@ def _prepare_hook_checks(tool_name: str, args: dict[str, Any], task_id: str = ""
 def on_pre_tool_call(tool_name: str = "", args: Any = None, task_id: str = "", **_: Any) -> dict[str, str] | None:
     """Check workflow writes even if optional shell safety is disabled."""
     mode = rt.read_safety_mode()
+    workflow_gate = rt.read_workflow_gate()
     if tool_name not in GUARDED_TOOLS or (mode == "off" and tool_name == "terminal"):
         return None
     tool_args = args if isinstance(args, dict) else {}
@@ -146,7 +147,7 @@ def on_pre_tool_call(tool_name: str = "", args: Any = None, task_id: str = "", *
             ["--host", "hermes"],
             stdin_text=json.dumps(payload, ensure_ascii=False),
             timeout=10,
-            extra_env={"KELIN_SAFETY": mode},
+            extra_env={"KELIN_SAFETY": mode, "KELIN_WORKFLOW_GATE": workflow_gate},
         )
         data = res.get("data")
         if not res.get("ok") or not isinstance(data, dict) or data.get("decision") not in ("allow", "ask", "deny"):

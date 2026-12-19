@@ -12,6 +12,7 @@ const explicitAgy = hostArg === 'antigravity';
 const explicitWb = hostArg === 'workbuddy';
 const explicitHermes = hostArg === 'hermes';
 const VALID_SAFETY = new Set(['off', 'relaxed', 'strict']);
+const VALID_WORKFLOW_GATE = new Set(['on', 'off']);
 
 const safetyMode = () => {
   const env = (process.env.KELIN_SAFETY || '').trim().toLowerCase();
@@ -31,6 +32,14 @@ const safetyMode = () => {
   }
 };
 
+const workflowGateMode = () => {
+  const env = (process.env.KELIN_WORKFLOW_GATE || '').trim().toLowerCase();
+  if (!env) return 'on';
+  if (VALID_WORKFLOW_GATE.has(env)) return env;
+  process.stderr.write(`kelin-workflow-gate: invalid KELIN_WORKFLOW_GATE=${JSON.stringify(env)}, defaulting to on\n`);
+  return 'on';
+};
+
 // In Antigravity PreToolUse, "ask" defers to normal host permission/whitelist rules without auto-approving.
 const agyDefer = () => process.stdout.write(JSON.stringify({ decision: 'ask' }));
 const agyEnvHint =
@@ -42,6 +51,7 @@ const agyEnvHint =
   !process.env.CLAUDE_PLUGIN_ROOT;
 
 const MODE = safetyMode();
+const WORKFLOW_GATE = workflowGateMode();
 
 let raw = '';
 process.stdin.setEncoding('utf8');
@@ -49,7 +59,8 @@ for await (const chunk of process.stdin) raw += chunk;
 
 const invalidExit = () => {
   if (explicitHermes) {
-    process.stdout.write(JSON.stringify({ decision: MODE === 'off' ? 'allow' : 'deny', reason: MODE === 'off' ? '' : 'invalid hook payload' }));
+    const failClosed = MODE !== 'off' || WORKFLOW_GATE !== 'off';
+    process.stdout.write(JSON.stringify({ decision: failClosed ? 'deny' : 'allow', reason: failClosed ? 'invalid hook payload' : '' }));
     process.exit(0);
   }
   if (explicitAgy || (!hostArg && agyEnvHint)) agyDefer();
@@ -249,13 +260,13 @@ if (MODE !== 'off' && SHELL_TOOLS.has(tool)) {
     ...extractPatchTargets(toolArgs.patch),
   ];
   if (!targets.length) {
-    const check = checkWorkflow(base || freezeRoot || process.cwd());
+    const check = checkWorkflow(base || freezeRoot || process.cwd(), { workflowGate: WORKFLOW_GATE });
     if (check.error) result = { decision: 'deny', reason: check.error };
     else if (MODE !== 'off' && freezeRoot) result = decidePath(freezeRoot, '');
   } else {
     for (const entry of targets) {
       const resolvedTarget = resolveTarget(base || freezeRoot, entry.target);
-      const check = checkWorkflow(path.dirname(resolvedTarget), { target: resolvedTarget });
+      const check = checkWorkflow(path.dirname(resolvedTarget), { target: resolvedTarget, workflowGate: WORKFLOW_GATE });
       if (check.error) {
         result = { decision: 'deny', reason: check.error };
         break;
