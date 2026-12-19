@@ -22,10 +22,10 @@ disable-model-invocation: true
 
 | 结论类型 | 写到哪里 | 例子 |
 | --- | --- | --- |
-| 稳定规则（跨项目、跨会话都成立） | 项目 `AGENTS.md` 或宿主用户级规则 / OpenViking 长期记忆 | “本项目 import 必须带扩展名” |
+| 稳定规则（跨项目、跨会话都成立） | 项目 `AGENTS.md`、宿主用户级规则或已配置的长期记忆系统 | “本项目 import 必须带扩展名” |
 | 会再犯的 bug | 交给 `kelin-guard` 加回归测试或 lint | “空数量导致除零” |
 | 项目状态（会变的） | 项目 README / 任务板 / `STATE.md` | “报价模块已上线，等待客户确认” |
-| 跨设备共享的稳定事实 | `agent-shared/PROJECTS.md` | “NAS 地址、部署方式” |
+| 跨设备共享的稳定事实 | 团队/个人跨项目索引文档或共享知识库 | “环境入口、部署方式” |
 | 只对本次会话有用 | 不写 | “这次用了临时脚本” |
 
 **不要把项目状态写进长期记忆，也不要把一次性细节写进 AGENTS.md。**
@@ -39,7 +39,7 @@ disable-model-invocation: true
 
 ## 从历史里挖重复错误
 
-不要凭记忆复盘。只看**当前工作区**的会话记录（如 Antigravity 当前会话 `transcript.jsonl`、Codex 当前项目 rollout 日志，或 OpenViking 项目进展笔记），不跨项目、不读无关会话：
+不要凭记忆复盘。只看**当前工作区**的会话记录（如 Antigravity 当前会话 `transcript.jsonl`、Codex 当前项目 rollout 日志，或已配置的外部项目进展笔记），不跨项目、不读无关会话：
 
 - 找重复出现的失败模式：同一测试反复挂、同一命令反复重试、同一类 review 评论；
 - 同一模式至少出现两次，才写成规则；

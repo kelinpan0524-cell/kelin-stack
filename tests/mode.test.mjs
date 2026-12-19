@@ -947,7 +947,7 @@ test('mode route enforces read-only guardrail and routes lightweight playbooks (
   assert.equal(route('修复 demo 环境的登录 500 报错').mode, 'fix');
 
   // Prototype playbook (10-line probe / throwaway UI demo)
-  const probe = route('先跑个 10 行真探针验证妙搭接口通不通');
+  const probe = route('先跑个 10 行真探针验证低代码平台接口通不通');
   assert.equal(probe.mode, 'prototype');
   assert.equal(probe.playbook, 'prototype');
   assert.equal(probe.readOnly, false);
