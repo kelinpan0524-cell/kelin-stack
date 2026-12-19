@@ -188,10 +188,25 @@ test('install.sh installs clean Antigravity plugin, guards unsafe targets, handl
     assert.equal(routedCopy.status, 0, routedCopy.stderr);
     assert.equal(JSON.parse(routedCopy.stdout).mode, 'fix');
 
-    // --subset kelin-verify-stack includes kelin-plan so plan_valid runs inside copied subset
-    const vsSubset = spawnSync('bash', [installer, '--host', 'codex', '--scope', 'project', '--path', fakeHome, '--subset', 'kelin-verify-stack'], { encoding: 'utf8', env });
+    // --subset kelin-verify-stack includes kelin-plan + kelin-docs so offline-check runs cleanly inside copied subset
+    const vsProj = path.join(fakeHome, 'vs-subset-proj');
+    await mkdir(vsProj, { recursive: true });
+    const vsSubset = spawnSync('bash', [installer, '--host', 'codex', '--scope', 'project', '--path', vsProj, '--subset', 'kelin-verify-stack'], { encoding: 'utf8', env });
     assert.equal(vsSubset.status, 0, vsSubset.stdout + vsSubset.stderr);
-    assert.equal(existsSync(path.join(copiedSkillsDir, 'kelin-plan', 'scripts', 'check-plan.mjs')), true);
+    const vsSkillsDir = path.join(vsProj, '.agents', 'skills');
+    assert.equal(existsSync(path.join(vsSkillsDir, 'kelin-plan', 'scripts', 'check-plan.mjs')), true);
+    assert.equal(existsSync(path.join(vsSkillsDir, 'kelin-docs', 'scripts', 'sync-openai-yaml.mjs')), true);
+    const offlineSub = spawnSync(process.execPath, [path.join(vsSkillsDir, 'kelin-verify-stack', 'scripts', 'offline-check.mjs'), '--root', repo], { encoding: 'utf8', env });
+    assert.equal(offlineSub.status, 0, offlineSub.stdout + offlineSub.stderr);
+
+    // --subset kelin-review includes kelin-mode so roles/reviewer.md & verifier.md are present
+    const revProj = path.join(fakeHome, 'review-subset-proj');
+    await mkdir(revProj, { recursive: true });
+    const revSubset = spawnSync('bash', [installer, '--host', 'codex', '--scope', 'project', '--path', revProj, '--subset', 'kelin-review'], { encoding: 'utf8', env });
+    assert.equal(revSubset.status, 0, revSubset.stdout + revSubset.stderr);
+    const revSkillsDir = path.join(revProj, '.agents', 'skills');
+    assert.equal(existsSync(path.join(revSkillsDir, 'kelin-mode', 'roles', 'reviewer.md')), true);
+    assert.equal(existsSync(path.join(revSkillsDir, 'kelin-mode', 'roles', 'verifier.md')), true);
 
     const delProj = path.join(fakeHome, 'delegate-subset-proj');
     await mkdir(delProj, { recursive: true });

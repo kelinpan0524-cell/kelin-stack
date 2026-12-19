@@ -10,11 +10,16 @@ const repo = path.resolve(import.meta.dirname, '..', '..', '..');
 const hook = path.join(repo, 'hooks', 'session-start.mjs');
 const version = JSON.parse(readFileSync(path.join(repo, '.zcode-plugin', 'plugin.json'), 'utf8')).version;
 
-const run = (payload, env) => spawnSync(process.execPath, [hook], {
-  encoding: 'utf8',
-  input: JSON.stringify(payload),
-  env: { ...process.env, ZCODE_PLUGIN_ROOT: repo, ...env },
-});
+const run = (payload, env) => {
+  const cleanEnv = { ...process.env, ZCODE_PLUGIN_ROOT: repo, ...env };
+  if (!env || !Object.hasOwn(env, 'KELIN_WORKFLOW_GATE')) delete cleanEnv.KELIN_WORKFLOW_GATE;
+  if (!env || !Object.hasOwn(env, 'KELIN_SAFETY')) delete cleanEnv.KELIN_SAFETY;
+  return spawnSync(process.execPath, [hook], {
+    encoding: 'utf8',
+    input: JSON.stringify(payload),
+    env: cleanEnv,
+  });
+};
 
 test('SessionStart injects activation, current state and local verify skills', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'kelin-session-'));

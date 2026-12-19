@@ -479,10 +479,10 @@ deps = {
     "kelin-plan": ["kelin-delegate"],
     "kelin-delegate": ["kelin-plan"],
     "kelin-verify": ["kelin-review", "kelin-verify-stack"],
-    "kelin-review": ["kelin-verify-stack"],
+    "kelin-review": ["kelin-mode", "kelin-verify-stack"],
     "kelin-ship": ["kelin-review", "kelin-verify-stack"],
     "kelin-release": ["kelin-review", "kelin-verify-stack"],
-    "kelin-verify-stack": ["kelin-plan"],
+    "kelin-verify-stack": ["kelin-plan", "kelin-docs"],
     "kelin-ci": ["kelin-agents", "kelin-map", "kelin-verify", "kelin-review", "kelin-guard"],
 }
 seen = []

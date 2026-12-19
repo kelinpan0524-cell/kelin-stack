@@ -1171,22 +1171,62 @@ test('budget.mjs supports up to 8 read-only search subagents while keeping engin
 });
 
 test('light mode blocks substantive risk on route/init/build/verify, enforces automatic preflight on verify->done (P2-01), reuses refine fingerprint, and migrates legacy light phases', async () => {
-  const { checkWorkflow } = await import('../../kelin-plan/scripts/workflow.mjs');
+  const { assessLightScope, changedRepoFiles, checkWorkflow } = await import('../../kelin-plan/scripts/workflow.mjs');
 
-  // 1. P1-01: routeTask upgrades risky small edits to feature; init --mode light rejects --cross-module or risky task with exit 2
+  // 1. P1-01 + R1 P1 + R1 P2: routeTask upgrades risky small edits (including data deletion/clearing/overwrite and >=2 explicit paths) to feature; init --mode light rejects with exit 2
   const routeDir = await mkdtemp(path.join(tmpdir(), 'kelin-light-risk-'));
   const rCross = JSON.parse(run(['route', '--task', '跨模块小修，修改两个文件的审批权限判断'], routeDir).stdout);
   assert.equal(rCross.mode, 'feature');
   assert.ok(rCross.nextArgs.includes('--cross-module'));
   const rAuth = JSON.parse(run(['route', '--task', '在 src/auth.ts 改一行权限判断'], routeDir).stdout);
   assert.equal(rAuth.mode, 'feature');
+  const rOrderDel = JSON.parse(run(['route', '--task', '在 src/orders.ts 改一行，把取消订单改成直接删除订单数据'], routeDir).stdout);
+  assert.equal(rOrderDel.mode, 'feature');
+  const rBulkOverwrite = JSON.parse(run(['route', '--task', '小修：改为导入时直接覆盖库存数据'], routeDir).stdout);
+  assert.equal(rBulkOverwrite.mode, 'feature');
+  const rTwoPaths = JSON.parse(run(['route', '--task', '小修：修改 src/a.ts 和 src/b.ts 两处文案'], routeDir).stdout);
+  assert.equal(rTwoPaths.mode, 'feature');
   const rSafe = JSON.parse(run(['route', '--task', '在 src/copy.ts 改一行按钮文案'], routeDir).stdout);
   assert.equal(rSafe.mode, 'light');
+  const rSafeDeleteCopy = JSON.parse(run(['route', '--task', '小修：删掉按钮上的多余提示文案'], routeDir).stdout);
+  assert.equal(rSafeDeleteCopy.mode, 'light');
+  const rSafeDeleteOrderLabel = JSON.parse(run(['route', '--task', '小修：在 src/copy.ts 删掉订单页提示里的错别字'], routeDir).stdout);
+  assert.equal(rSafeDeleteOrderLabel.mode, 'light');
+  const rSafeSameFileTwice = JSON.parse(run(['route', '--task', '小修：把 ./src/copy.ts 里的 v0.31.0 改成 v0.32.0 并顺手润色 src/copy.ts'], routeDir).stdout);
+  assert.equal(rSafeSameFileTwice.mode, 'light');
 
   assert.equal(run(['init', '--mode', 'light', '--cross-module'], routeDir).code, 2);
   assert.equal(run(['init', '--mode', 'light', '--task', '在 src/auth.ts 改一行权限判断'], routeDir).code, 2);
   assert.equal(run(['init', '--mode', 'light', '--task', '跨模块小修，修改两个文件的审批权限判断'], routeDir).code, 2);
+  assert.equal(run(['init', '--mode', 'light', '--task', '在 src/orders.ts 改一行，把取消订单改成直接删除订单数据'], routeDir).code, 2);
+  assert.equal(run(['init', '--mode', 'light', '--task', '小修：修改 src/a.ts 和 src/b.ts 两处文案'], routeDir).code, 2);
   assert.equal(existsSync(path.join(routeDir, '.kelin', 'state.json')), false, 'rejected light init must not write state.json');
+  assert.equal(assessLightScope(routeDir, { task: '在 src/orders.ts 改一行，把取消订单改成直接删除订单数据' }, path.join(routeDir, 'src', 'orders.ts')).needsPlan, true);
+  assert.equal(assessLightScope(routeDir, { task: '小修：删掉按钮上的多余提示文案' }, path.join(routeDir, 'src', 'copy.ts')).needsPlan, false);
+
+  // R1 P2: changedRepoFiles must not fall through from up-to-date origin/main (=== HEAD) to a stale local main
+  const staleMainRepo = await mkdtemp(path.join(tmpdir(), 'kelin-stale-main-'));
+  const gitSm = (args) => execFileSync('git', args, { cwd: staleMainRepo, encoding: 'utf8' });
+  gitSm(['init', '-q', '-b', 'main']);
+  gitSm(['config', 'user.email', 'm@example.invalid']);
+  gitSm(['config', 'user.name', 'm']);
+  await writeFile(path.join(staleMainRepo, '.gitignore'), '.kelin/\n');
+  await writeFile(path.join(staleMainRepo, 'README.md'), 'v1\n');
+  gitSm(['add', '-A']);
+  gitSm(['commit', '-qm', 'old main']);
+  gitSm(['checkout', '-qb', 'feat/from-origin']);
+  await writeFile(path.join(staleMainRepo, 'a.txt'), 'a\n');
+  await writeFile(path.join(staleMainRepo, 'b.txt'), 'b\n');
+  gitSm(['add', '-A']);
+  gitSm(['commit', '-qm', 'upstream commits']);
+  const originSha = gitSm(['rev-parse', 'HEAD']).trim();
+  gitSm(['update-ref', 'refs/remotes/origin/main', originSha]);
+  await writeFile(path.join(staleMainRepo, 'README.md'), 'v2\n');
+  assert.deepEqual(changedRepoFiles(staleMainRepo), ['README.md']);
+  assert.equal(run(['init', '--mode', 'light', '--task', '改个文案 typo'], staleMainRepo).code, 0);
+  assert.equal(run(['advance'], staleMainRepo).code, 0);
+  assert.equal(checkWorkflow(staleMainRepo, { target: path.join(staleMainRepo, 'README.md') }).error, undefined);
+  assert.equal(run(['advance'], staleMainRepo).code, 0, 'single-file edit off fresh origin/main must not be blocked by stale local main');
 
   // 2. P1-01 in-flight expansion: single low-risk file allowed; 2nd file or high-risk path blocked in workflow.mjs and mode advance
   const expRepo = await mkdtemp(path.join(tmpdir(), 'kelin-light-expand-'));
