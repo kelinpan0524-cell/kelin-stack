@@ -26,7 +26,7 @@ disable-model-invocation: true
    git diff --stat origin/main...HEAD
    ```
 3. **未完成标记**：`TODO`、`FIXME`、`XXX`、测试里的 skip；
-4. **交接单与长期记忆**：优先读 `.kelin/handoff.md`（若存在），再用 OpenViking 按当前项目目录检索近期进度与决策（只看相关，不全量读）；
+4. **交接单与长期记忆**：优先读 `.kelin/handoff.md`（若存在）；若环境配置了外部长期记忆/知识库，再按当前项目目录检索近期进度与决策（只看相关，不全量读）；
 5. **必要时**才读代码细节。
 
 ## 输出

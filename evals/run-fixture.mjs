@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CASES = {
-  'fix-infinity': { role: 'implement', subset: 'kelin-tdd,kelin-correctness,kelin-guard,kelin-verify' },
+  'fix-infinity': { role: 'implement', subset: 'kelin-correctness,kelin-guard,kelin-verify' },
   'review-gate': { role: 'review', subset: 'kelin-review' },
   'plan-todo': { role: 'critique', subset: 'kelin-plan' },
 };

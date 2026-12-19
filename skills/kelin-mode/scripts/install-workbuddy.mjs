@@ -259,7 +259,7 @@ process.stdout.write(`目标目录: ${marketDir}\n`);
 process.stdout.write(
   `包含组件: marketplace.json + plugin.json + ${skillNames.length} skills + ${roleFiles.length} agents + hooks(SessionStart/PreToolUse + run-node.sh) + assets + docs\n`,
 );
-process.stdout.write('排除项: .git、.kelin、.github、evals、skills/*/tests、ZCode hooks/hooks.json、Antigravity 根 hooks.json\n');
+process.stdout.write('排除项: .git、.kelin、.github、dev、tests、evals、skills/*/tests、ZCode hooks/hooks.json、Antigravity 根 hooks.json\n');
 
 if (dryRun) {
   verifyExistingMarketDir();

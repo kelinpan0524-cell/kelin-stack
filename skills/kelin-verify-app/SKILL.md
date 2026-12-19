@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 > 命令里的 `$SKILL_DIR` 指本 Skill 所在目录的绝对路径，执行前先替换成实际路径。
 
-`kelin-verify-stack` 验证插件自己；这个 skill 验证**你的项目**。目标不是再写一份测试文档，是让下一个 agent 能照着命令真跑一遍并留下证据。
+仓内 `dev/verify-stack/` 验证插件自己；这个 skill 验证**你的项目**。目标不是再写一份测试文档，是让下一个 agent 能照着命令真跑一遍并留下证据。
 
 ## 什么时候用
 
@@ -70,7 +70,7 @@ verify-<app>/
 ## 验证
 
 ```sh
-node --test skills/kelin-verify-stack/tests/verify-app.test.mjs
+node --test tests/verify-app.test.mjs
 ```
 
 本 skill 有脚本和单元测试，没有 live recipe。

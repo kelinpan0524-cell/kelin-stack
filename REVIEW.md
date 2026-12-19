@@ -12,8 +12,8 @@
 ## 实际运行与使用面事实
 
 - **运行环境**：Node.js 22+（ESM，零外部 npm 依赖），运行在开发者 macOS 本机（Antigravity / Codex / ZCode）及 GitHub Actions `ubuntu-latest` CI。本仓是本地开发者工具与插件包，不是多租户公网服务。
-- **安装与打包方式**：`install.sh` 支持全量原生插件安装与 `--subset <skill>` 单技能子集安装；`docs/skills.md` 与 `agents-digest/kelin-AGENTS.md` 由 `skills/kelin-docs/scripts/gen-docs.mjs` 生成，CI 做 drift 校验。
-- **验证基线**：全量单测 `node --test $(find skills -name '*.test.mjs' | sort | tr '\n' ' ')`、`offline-check.mjs`、`health.mjs`、`ratchet-check.mjs`、`drift-check.mjs`、`policy-check.mjs`、`gate-scan.mjs`、`agy plugin validate .` 与 `verify-stack.mjs run --all`。
+- **安装与打包方式**：`install.sh` 支持全量原生插件安装与 `--subset <skill>` 单技能子集安装（排除 `dev/`、`tests/` 与 `skills/*/tests/`）；`docs/skills.md` 与 `agents-digest/kelin-AGENTS.md` 由 `dev/docs/gen-docs.mjs` 生成，CI 做 drift 与 5 项零 LLM 文档守门校验。
+- **验证基线**：全量单测 `node --test $(find tests skills -name '*.test.mjs' | sort | tr '\n' ' ')`、`dev/verify-stack/scripts/offline-check.mjs`、`dev/health.mjs`、`ratchet-check.mjs`、`dev/evals/scripts/drift-check.mjs`、`policy-check.mjs`、`gate-scan.mjs`、`agy plugin validate .` 与 `dev/verify-stack/scripts/verify-stack.mjs run --all`。
 
 ## 明确不阻断的入口边界（免拦清单）
 
@@ -27,4 +27,4 @@
 - `.github/workflows/**`、`ratchet.json`、`guards.json`、门禁测试与断言被无依据放宽或删减；
 - `install.sh` 与各类写入脚本的路径安全（symlink 逃逸、误删非安装清单目录、越界写入）；
 - `skills/kelin-ship/scripts/preflight.mjs` 的密钥/真实数据/默认分支拦截，以及 `delegate.mjs` 对只读沙箱与仓外路径读取的防护；
-- 任何导致 CI、插件校验或三处 `plugin.json` 版本/结构失配的真实回归。
+- 任何导致 CI、插件校验或六处清单（共 7 个版本字段）失配的真实回归。

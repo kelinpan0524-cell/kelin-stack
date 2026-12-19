@@ -260,7 +260,7 @@ process.stdout.write(`目标目录: ${pluginDir}\n`);
 process.stdout.write(
   `包含组件: plugin.yaml + 5 Python modules + ${skillNames.length} skills（4 个开场核心技能 + kelin_skill 按需加载） + 4 tools + 2 hooks(pre_tool_call/pre_verify) + /kelin + hooks/pre-tool-use.mjs\n`,
 );
-process.stdout.write('排除项: .git、.kelin、.github、evals、skills/*/tests、其他宿主清单与专用钩子\n');
+process.stdout.write('排除项: .git、.kelin、.github、dev、tests、evals、skills/*/tests、其他宿主清单与专用钩子\n');
 
 if (dryRun) {
   verifyExistingPluginDir();

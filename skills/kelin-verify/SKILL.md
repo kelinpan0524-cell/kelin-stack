@@ -17,7 +17,7 @@ description: 实跑验收断言并交机器证据：先写 verify.json、跑基�
 4. **造最小验证脚本。** 非平凡验收写最小可重跑脚本或 CLI（不是框架），脚本本身可复跑。
 5. **三值裁决。** 预先声明命题与判据：达标 `VERIFIED`；有效证据未达标 `NOT VERIFIED`；必需项跳过、基线不可比或测量失败 `INCONCLUSIVE`（不算通过，不软化负结果）。兼容改动可绿→绿，性能改善按 `kelin-benchmark` 达标。
 6. **验 dry-run 副作用。** 预览或 `--dry-run` 核对承诺不碰的文件、网络或 Git refs 未改。
-7. **快慢分层。** 局部快测途中跑；全量/端到端只在严格档与合并门禁跑一次（见 `kelin-tdd`）。
+7. **快慢分层。** 局部快测途中跑；全量/端到端只在严格档与合并门禁跑一次（见 `kelin-correctness`）。
 
 ## 步骤
 
@@ -43,7 +43,7 @@ description: 实跑验收断言并交机器证据：先写 verify.json、跑基�
 ## 界面与插件验证
 
 - **UI 改动**：按 `kelin-ui` 留目标尺寸截图、空状态、错误状态；装了 `impeccable` 时并入其 `critique`/`audit`。
-- **插件/仓库级**：用 `kelin-verify-stack` 体检环境、按改动路径分类并跑带哈希回执的验证。
+- **插件/仓库级**：`kelin-stack` 本仓用 `dev/verify-stack/scripts/verify-stack.mjs` 体检环境、按改动路径分类并跑带哈希回执的验证。
 
 ## 反模式
 
@@ -74,6 +74,6 @@ node "$SKILL_DIR"/scripts/run-acceptance.mjs verify.json --json > acceptance.jso
 
 | 下一步 | 去哪 |
 | --- | --- |
-| 验收失败 | 回 build（`kelin-tdd`），不进 review |
+| 验收失败 | 回 build（`kelin-correctness`），不进 review |
 | 验收通过 | `kelin-review`；之后 `kelin-refine` |
 | 要项目级可重复验证 | `kelin-verify-app` 生成项目 skill |

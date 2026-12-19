@@ -65,7 +65,7 @@ node "$SKILL_DIR"/scripts/install-precommit.mjs <仓库目录>
 - `verify.json` 验收清单（存在时）；
 - `guards.json` 防再犯记录（存在时）。
 
-**不跑** live skill 验证。原因：CI 里没有 ZCode 登录，每次 live 还要花 token。live 验证留在本地或发版前，用 `kelin-verify-stack` 手动跑。
+**不跑** live skill 验证。原因：CI 里没有 ZCode 登录，每次 live 还要花 token。live 验证留在本地或发版前，用 `dev/verify-stack/scripts/verify-stack.mjs` 手动跑。
 
 ## 装完之后
 

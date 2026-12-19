@@ -1,6 +1,6 @@
 ---
 name: kelin-benchmark
-description: 报性能数字前先取证：瓶颈是什么、有没有调优、是否可复现、端到端是否有意义。至少交替跑 5 次，报中位数和范围，结论只允许 faster/slower/no measurable difference/inconclusive。用户说“快了多少”“性能对比”“有没有变慢”“benchmark”时使用。
+description: 性能数字取证与有上限迭代：先查瓶颈、调优、错误与真实工作，至少交替跑 5 次报中位数与范围，结论四选一；重复优化时设停止谓词与轮次上限。用户说“快了多少”“性能对比”“benchmark”“循环跑到通过”时使用。
 disable-model-invocation: true
 ---
 
@@ -60,10 +60,17 @@ node "$SKILL_DIR"/scripts/bench-check.mjs bench.json
 
 一句话结论 + 一张表（before/after 中位数、范围、runs、errors、limiter）+ `bench.json` 路径。不要只贴一个百分比。
 
+## 迭代停止谓词（重复调优必守）
+
+做多轮性能或指标迭代时，开跑前写死五条停止谓词，严禁无限重试：
+1. 有机器可判定的停止条件（命令退出码或 `bench.json` 阈值）且每轮改动可回退、不碰生产；
+2. 每次迭代只改一个变量并留当轮证据；
+3. 设硬上限 `maxIterations`（1–50），到上限必停；
+4. 连续 2 轮同前提无进展即止损——质疑前提做证伪观察或升级由人拍板，不靠重复刷补丁。
+
 ## 接进现有流程
 
-- `kelin-loop`：`stop.evidence` 指向 `bench.json`；
-- `kelin-verify`：验收项引用具体数字和命令；
+- `kelin-verify`：验收项引用具体数字和命令（可指向 `bench.json`）；
 - `kelin-review`：性能结论必须带 `bench.json`；
 - `kelin-plan`：性能预算写成可测数字，不写“尽量快”。
 

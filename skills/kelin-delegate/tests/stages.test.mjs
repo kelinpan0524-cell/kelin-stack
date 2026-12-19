@@ -149,3 +149,44 @@ test('one host can customize an assignment without changing another host or acco
   config(['reset', 'review', '--host', 'workbuddy']);
   assert.equal(config(['show', '--host', 'workbuddy']).stages.review.model, 'base-model');
 });
+
+test('config --set-role preserves backward-compatible writes with migration note', (t) => {
+  const { call, run, file, stub } = fixture(t);
+  stub('codex', 'process.exit(0)');
+  const single = call('delegate', ['config', '--set-role', 'review=codex']);
+  assert.equal(single.ok, true);
+  assert.equal(single.action, 'set-role');
+  assert.equal(single.value, 'codex');
+  assert.match(single.note || '', /stages\.mjs set/);
+
+  const multi = call('delegate', ['config', '--set-role', 'diagnose=codex,antigravity']);
+  assert.equal(multi.ok, true);
+  assert.deepEqual(multi.value, ['codex', 'antigravity']);
+  assert.match(multi.note || '', /stages\.mjs set/);
+
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(saved.roles.review, 'codex');
+  assert.deepEqual(saved.roles.diagnose, ['codex', 'antigravity']);
+  assert.equal(run(['--role', 'review', '--dry-run']).runner, 'codex');
+  const diagDry = run(['--role', 'diagnose', '--dry-run']);
+  assert.equal(diagDry.runner, 'codex');
+  assert.ok(diagDry.notes.some((n) => n.includes('antigravity')));
+});
+
+test('delegate.mjs keeps all 11 runtime ESM exports', async () => {
+  const mod = await import('../scripts/delegate.mjs');
+  const expected = [
+    'CODEX_DEFAULT_MODEL',
+    'CODEX_DEFAULT_REASONING_EFFORT',
+    'ROLES',
+    'RUNNERS',
+    'attachReviewPolicy',
+    'buildCodexArgs',
+    'extractVerdict',
+    'loadReviewPolicy',
+    'parseCliArgs',
+    'resolveRole',
+    'sandboxFor',
+  ];
+  assert.deepEqual(Object.keys(mod).sort(), expected);
+});

@@ -13,12 +13,19 @@ for (let index = 0; index < args.length; index += 1) {
   positional.push(args[index]);
 }
 const configArg = positional[0];
+const agentProseFlag = args.includes('--agent-prose');
 const rootIndex = args.indexOf('--root');
 const root = path.resolve(rootIndex >= 0 && args[rootIndex + 1] ? args[rootIndex + 1] : process.cwd());
 const configFile = path.resolve(root, configArg || 'neat.json');
 
 const defaults = {
   docs: ['README.md', 'AGENTS.md', 'docs/**/*.md'],
+  agentProse: [
+    'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'REVIEW.md',
+    'rules/**/*.md', 'agents-digest/**/*.md',
+    '.agents/rules/**/*.md', '.agents/skills/**/*.md',
+    'skills/**/SKILL.md', 'skills/**/references/**/*.md', 'skills/**/roles/**/*.md',
+  ],
   ignore: ['node_modules/**', '.git/**', 'dist/**', 'out/**'],
   plans: ['PLAN.md', 'TODO.md', 'NOTES.md', 'docs/plans/**'],
 };
@@ -54,6 +61,12 @@ const walk = (dir, rel = '') => {
 
 const allFiles = walk(root);
 const docs = allFiles.filter((rel) => config.docs.some((pattern) => match(pattern, rel))).sort();
+const agentProse = agentProseFlag
+  ? allFiles.filter((rel) => (config.agentProse || defaults.agentProse).some((pattern) => match(pattern, rel)))
+  : [];
+const byteFiles = [...new Set([...docs, ...agentProse])].sort();
+const docBytes = byteFiles.map((file) => ({ file, bytes: statSync(path.join(root, file)).size }));
+const totalBytes = docBytes.reduce((sum, entry) => sum + entry.bytes, 0);
 const findings = [];
 const add = (code, severity, detail, extra = {}) => findings.push({ code, severity, detail, ...extra });
 
@@ -138,6 +151,8 @@ const result = {
   ok: fail.length === 0,
   root,
   docs,
+  docBytes,
+  totalBytes,
   manifestVersion: manifestVersion || null,
   ports: ports.length,
   findings,

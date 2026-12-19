@@ -14,10 +14,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test $(find skills -name '*.test.mjs' | sort | tr '\n' ' ')
-      - run: node skills/kelin-verify-stack/scripts/offline-check.mjs
-      - run: node skills/kelin-docs/scripts/sync-openai-yaml.mjs --root . --check
-      - run: node skills/kelin-evals/scripts/drift-check.mjs --root .
+      - run: node --test $(find tests skills -name '*.test.mjs' | sort | tr '\n' ' ')
+      - run: node dev/verify-stack/scripts/offline-check.mjs
+      - run: node dev/docs/sync-openai-yaml.mjs --root . --check
+      - run: node dev/evals/scripts/drift-check.mjs --root .
       - run: node skills/kelin-agents/scripts/agents-check.mjs AGENTS.md
       - run: node skills/kelin-guard/scripts/guard-check.mjs guards.json
       - name: ratchet
@@ -42,6 +42,7 @@ jobs:
           fi
           node skills/kelin-guard/scripts/ratchet-check.mjs ratchet.json --check --base-ref "$BASE_REF"
       - run: node skills/kelin-neat/scripts/neat-check.mjs neat.json
-      - run: node skills/kelin-evals/scripts/skill-eval.mjs --root .
-      - run: node skills/kelin-docs/scripts/gen-docs.mjs --check
+      - run: node dev/evals/scripts/skill-eval.mjs --root .
+      - run: node dev/docs/gen-docs.mjs --check
+      - run: node dev/docs/doc-coverage.mjs --root . --check
       - run: node skills/kelin-mode/scripts/policy-check.mjs kelin-policy.json

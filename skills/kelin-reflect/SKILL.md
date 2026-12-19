@@ -1,10 +1,12 @@
 ---
 name: kelin-reflect
-description: 任务结束后复盘：哪些判断错了、哪些做法值得重复，把稳定的结论写进对应的地方（AGENTS.md、项目文档、记忆），而不是写一堆没人看的总结。用户说“复盘一下”“总结下经验”“下次别再犯”时使用。
+description: 任务结束后复盘与长任务决策日志：沉淀稳定结论到对应文档/规则/记忆，必要时追加可核查的 TSV 决策记录并校验。用户说“复盘一下”“总结下经验”“记一下这个决定”“决策日志”时使用。
 disable-model-invocation: true
 ---
 
 # 复盘
+
+> 命令里的 `$SKILL_DIR` 指本 Skill 所在目录的绝对路径，执行前先替换成实际路径。
 
 复盘的产出不是“总结”，是**下一次行为的改变**。
 
@@ -20,10 +22,10 @@ disable-model-invocation: true
 
 | 结论类型 | 写到哪里 | 例子 |
 | --- | --- | --- |
-| 稳定规则（跨项目、跨会话都成立） | 项目 `AGENTS.md` 或宿主用户级规则 / OpenViking 长期记忆 | “本项目 import 必须带扩展名” |
+| 稳定规则（跨项目、跨会话都成立） | 项目 `AGENTS.md`、宿主用户级规则或已配置的长期记忆系统 | “本项目 import 必须带扩展名” |
 | 会再犯的 bug | 交给 `kelin-guard` 加回归测试或 lint | “空数量导致除零” |
 | 项目状态（会变的） | 项目 README / 任务板 / `STATE.md` | “报价模块已上线，等待客户确认” |
-| 跨设备共享的稳定事实 | `agent-shared/PROJECTS.md` | “NAS 地址、部署方式” |
+| 跨设备共享的稳定事实 | 团队/个人跨项目索引文档或共享知识库 | “环境入口、部署方式” |
 | 只对本次会话有用 | 不写 | “这次用了临时脚本” |
 
 **不要把项目状态写进长期记忆，也不要把一次性细节写进 AGENTS.md。**
@@ -37,7 +39,7 @@ disable-model-invocation: true
 
 ## 从历史里挖重复错误
 
-不要凭记忆复盘。只看**当前工作区**的会话记录（如 Antigravity 当前会话 `transcript.jsonl`、Codex 当前项目 rollout 日志，或 OpenViking 项目进展笔记），不跨项目、不读无关会话：
+不要凭记忆复盘。只看**当前工作区**的会话记录（如 Antigravity 当前会话 `transcript.jsonl`、Codex 当前项目 rollout 日志，或已配置的外部项目进展笔记），不跨项目、不读无关会话：
 
 - 找重复出现的失败模式：同一测试反复挂、同一命令反复重试、同一类 review 评论；
 - 同一模式至少出现两次，才写成规则；
@@ -56,6 +58,15 @@ disable-model-invocation: true
 
 ## 没有沉淀的
 - 只在本次有效的：……
+```
+
+## 长任务决策日志（可选）
+
+仅在多方案取舍、接受已知风险、方向转向或对外承诺时记录决策；日常小选择不记。日志只追加不改旧行（脚本自动转义 `= + - @` 开头防公式注入），`证据` 必须是可回查指针（commit、PR、`文件:行`、`bench.json`）：
+
+```sh
+node "$SKILL_DIR"/scripts/log.mjs decisions.tsv 阶段 决策 为什么 证据 结果
+node "$SKILL_DIR"/scripts/decision-check.mjs decisions.tsv
 ```
 
 ## 反模式

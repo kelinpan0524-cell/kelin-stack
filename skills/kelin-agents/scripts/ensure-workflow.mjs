@@ -32,9 +32,8 @@ const block =
         start,
         '## kelin-stack',
         '',
-        '- 单仓开发与工程改动优先调用 `kelin_mode`（`route`/`setup`/`init`/`advance`）按剧本推进，按需用 `kelin_skill` 加载全部 41 个技能。',
+        '- 单仓开发与工程改动优先调用 `kelin_mode`（`route`/`setup`/`init`/`advance`）按剧本推进，按需用 `kelin_skill` 加载已安装技能。',
         '- 交付前必跑 `kelin_verify`（留绑定工作树指纹的 `VERIFIED` 回执）与 `kelin_gate`（`gate_scan`/`review_check`/`preflight`/`neat_check`），未获明确授权不合并、不部署。',
-        '- 仅在多项目 `/lead` 进度总览、多 worktree 并行写码或长跑外派断线续接时再走 `hermes-kelin-lead:kelin-lead`。',
         end,
       ].join('\n')
     : [

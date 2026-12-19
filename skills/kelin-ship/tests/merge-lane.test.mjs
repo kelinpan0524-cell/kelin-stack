@@ -30,8 +30,22 @@ test('classifyMergeLane separates fast and strict lanes by risk path, volume, bi
   assert.equal(isHighRiskPath('src/auth/login.ts'), true);
   assert.equal(isHighRiskPath('migrations/001.sql'), true);
   assert.equal(isHighRiskPath('install.sh'), true);
-  assert.equal(isHighRiskPath('skills/kelin-verify-stack/scripts/offline-check.mjs'), true);
-  assert.equal(isHighRiskPath('skills/kelin-evals/scripts/skill-eval.mjs'), true);
+  assert.equal(isHighRiskPath('dev/verify-stack/scripts/offline-check.mjs'), true);
+  assert.equal(isHighRiskPath('dev/verify-stack/scripts/verify-stack.mjs'), true);
+  assert.equal(isHighRiskPath('dev/verify-stack/scripts/verify-publish.mjs'), true);
+  assert.equal(isHighRiskPath('dev/evals/scripts/skill-eval.mjs'), true);
+  assert.equal(isHighRiskPath('dev/evals/scripts/drift-check.mjs'), true);
+  assert.equal(isHighRiskPath('dev/health.mjs'), true);
+  assert.equal(isHighRiskPath('dev/docs/gen-docs.mjs'), true);
+  assert.equal(isHighRiskPath('dev/docs/doc-guards.mjs'), true);
+  assert.equal(isHighRiskPath('skills/kelin-mode/scripts/mode.mjs'), true);
+  assert.equal(isHighRiskPath('skills/kelin-mode/scripts/mode-state.mjs'), true);
+  assert.equal(isHighRiskPath('skills/kelin-mode/scripts/mode-route.mjs'), true);
+  assert.equal(isHighRiskPath('skills/kelin-mode/scripts/mode-setup.mjs'), true);
+  assert.equal(isHighRiskPath('skills/kelin-safety/scripts/check-command.mjs'), true);
+  assert.equal(isHighRiskPath('skills/kelin-safety/scripts/shell-parse.mjs'), true);
+  assert.equal(isHighRiskPath('skills/kelin-release/scripts/release.mjs'), true);
+  assert.equal(isHighRiskPath('skills/kelin-release/scripts/receipt-verify.mjs'), true);
   assert.equal(isHighRiskPath('src/button.css'), false);
   assert.equal(isHighRiskPath('docs/guide.md'), false);
 

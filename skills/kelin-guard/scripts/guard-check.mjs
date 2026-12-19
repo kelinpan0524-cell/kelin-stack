@@ -256,13 +256,16 @@ const coversSuite = (activeLines, normLoc, locDir) => {
     const tokens = line.split(/[\s"'`()$;]+/).filter(Boolean);
     if (tokens.includes(normLoc) || tokens.includes(`./${normLoc}`)) return true;
     if (tokens.includes(`${locDir}/*.test.mjs`) || tokens.includes(`${locDir}/**/*.test.mjs`)) return true;
-    const findMatch = /find\s+([^\s;|&)]+)\s+.*-name\s+['"]?\*\.test\.mjs['"]?/.exec(line);
-    if (findMatch) {
-      const findDir = path.posix.normalize(findMatch[1]).replace(/\/+$/, '');
-      if (findDir === '.' || findDir === '') {
-        if (!normLoc.startsWith('../') && normLoc !== '..') return true;
-      } else if (normLoc === findDir || normLoc.startsWith(`${findDir}/`)) {
-        return true;
+    for (const findMatch of line.matchAll(/\bfind\s+([^;|&)]+?)\s+-name\s+['"]?\*\.test\.mjs['"]?/g)) {
+      for (const rawArg of findMatch[1].trim().split(/\s+/).filter(Boolean)) {
+        const arg = rawArg.replace(/^['"]|['"]$/g, '');
+        if (!arg || arg.startsWith('-') || arg === '!' || arg === '(') break;
+        const findDir = path.posix.normalize(arg).replace(/\/+$/, '');
+        if (findDir === '.' || findDir === '') {
+          if (!normLoc.startsWith('../') && normLoc !== '..') return true;
+        } else if (normLoc === findDir || normLoc.startsWith(`${findDir}/`)) {
+          return true;
+        }
       }
     }
   }

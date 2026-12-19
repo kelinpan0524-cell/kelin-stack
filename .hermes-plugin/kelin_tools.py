@@ -234,7 +234,22 @@ def _handle_gate(args: dict[str, Any]) -> str:
     elif action == "neat_check":
         res = rt.run_node_script("skills/kelin-neat/scripts/neat-check.mjs", ["--root", str(root)], cwd=root, timeout=60)
     elif action == "health":
-        res = rt.run_node_script("skills/kelin-health/scripts/health.mjs", ["--root", str(root)], cwd=root, timeout=180)
+        stack_only = _dump({
+            "ok": False,
+            "action": "health",
+            "status": "STACK_ONLY",
+            "error": "health self-check only runs on kelin-stack source checkout itself; run node dev/health.mjs inside kelin-stack",
+        })
+        try:
+            stack_root = rt.resolve_stack_root().resolve()
+        except FileNotFoundError:
+            return stack_only
+        health_script, safe_err = rt.assert_safe_subpath(stack_root, "dev", "health.mjs")
+        if safe_err or health_script is None or health_script.is_symlink() or not health_script.is_file():
+            return stack_only
+        if root.resolve() != stack_root:
+            return stack_only
+        res = rt.run_node_script("dev/health.mjs", ["--root", str(stack_root)], cwd=stack_root, timeout=180)
     else:
         return _dump({"ok": False, "error": f"不支持的 gate action: {action}"})
     return _format_node_result(res, action)
@@ -349,10 +364,10 @@ TOOL_SPECS: dict[str, tuple[str, dict[str, Any], list[str], str]] = {
         "🛡️",
     ),
     "kelin_skill": (
-        "List or load any of the 41 bundled kelin-* workflow skills and their reference manuals on demand with resolved absolute skill_dir paths.",
+        "List or load any of the 31 bundled kelin-* workflow skills and their reference manuals on demand with resolved absolute skill_dir paths.",
         {
-            "action": {"type": "string", "enum": ["list", "view"], "description": "list returns all 41 skills; view loads SKILL.md or a reference file."},
-            "name": {"type": "string", "description": "Skill slug (e.g. kelin-plan, kelin-tdd, kelin-delegate)."},
+            "action": {"type": "string", "enum": ["list", "view"], "description": "list returns all 31 skills; view loads SKILL.md or a reference file."},
+            "name": {"type": "string", "description": "Skill slug (e.g. kelin-plan, kelin-correctness, kelin-delegate)."},
             "reference": {"type": "string", "description": "Optional filename inside the skill's references/ directory."},
         },
         [],

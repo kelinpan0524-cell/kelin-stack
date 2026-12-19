@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { completeEvidence, hashTree } from './receipt-verify.mjs';
 
 const args = process.argv.slice(2);
 const option = (name, fallback = '') => {
@@ -85,29 +86,8 @@ const status = git(['status', '--porcelain'], true);
 const branch = git(['rev-parse', '--abbrev-ref', 'HEAD'], true);
 const head = git(['rev-parse', 'HEAD'], true) || null;
 
-const ioPath = path.resolve(import.meta.dirname, '..', '..', 'kelin-verify-stack', 'scripts', 'io.mjs');
-const corePath = path.resolve(import.meta.dirname, '..', '..', 'kelin-verify-stack', 'scripts', 'core.mjs');
 const fpPath = path.resolve(import.meta.dirname, '..', '..', 'kelin-review', 'scripts', 'fingerprint.mjs');
-const { hashTree } = existsSync(ioPath) ? await import(pathToFileURL(ioPath).href) : { hashTree: null };
-const { completeEvidence } = existsSync(corePath) ? await import(pathToFileURL(corePath).href) : { completeEvidence: null };
 const { computeWorktreeFingerprint } = existsSync(fpPath) ? await import(pathToFileURL(fpPath).href) : { computeWorktreeFingerprint: null };
-
-const verifyEvidenceInline = (receipt) => {
-  if (!Array.isArray(receipt.features) || !receipt.features.length) throw new Error('No features verified');
-  if (!Array.isArray(receipt.observations) || !receipt.observations.length) throw new Error('No observations recorded');
-  for (const feature of receipt.features) {
-    const records = receipt.observations.filter((o) => o?.feature === feature);
-    if (records.length !== 1) throw new Error(`Missing or duplicate evidence: ${feature}`);
-    const rec = records[0];
-    if (rec.ok !== true) throw new Error(`Observation failed: ${feature}`);
-    if (!Array.isArray(rec.assertions) || !rec.assertions.length || rec.assertions.some((a) => !a?.ok)) {
-      throw new Error(`Invalid or failing assertions: ${feature}`);
-    }
-    if (!Array.isArray(rec.artifacts) || !rec.artifacts.length || rec.artifacts.some((a) => !a?.path || !/^[a-f0-9]{64}$/.test(a.sha256 || ''))) {
-      throw new Error(`Invalid artifacts: ${feature}`);
-    }
-  }
-};
 
 const evaluateReceipt = async () => {
   if (skipReceipt) return { ok: true, skipped: true, reason: 'skipped by --skip-receipt' };
@@ -208,13 +188,15 @@ const evaluateReceipt = async () => {
       return { ok: false, provided: true, reason: `receipt version ${receipt.plugin.version} does not match ${current}` };
     }
     try {
-      const validator = completeEvidence || verifyEvidenceInline;
-      validator({
-        features: Array.isArray(receipt.features) ? receipt.features : [],
-        expectedCases: receipt.expectedCases,
-        observations: Array.isArray(receipt.observations) ? receipt.observations : [],
-        failure: receipt.failure || '',
-      });
+      completeEvidence(
+        {
+          features: Array.isArray(receipt.features) ? receipt.features : [],
+          expectedCases: receipt.expectedCases,
+          observations: Array.isArray(receipt.observations) ? receipt.observations : [],
+          failure: receipt.failure || '',
+        },
+        { requireExpectedCases: true },
+      );
     } catch (error) {
       return { ok: false, provided: true, reason: `incomplete receipt evidence: ${error.message}` };
     }
@@ -269,11 +251,9 @@ const evaluateReceipt = async () => {
         }
       }
     }
-    if (hashTree && status === '') {
-      const actualTree = await hashTree(root);
-      if (actualTree.hash !== receipt.plugin.treeHash) {
-        return { ok: false, provided: true, reason: `receipt treeHash ${receipt.plugin.treeHash.slice(0, 12)} does not match ${actualTree.hash.slice(0, 12)}` };
-      }
+    const actualTree = await hashTree(root);
+    if (actualTree.hash !== receipt.plugin.treeHash) {
+      return { ok: false, provided: true, reason: `receipt treeHash ${receipt.plugin.treeHash.slice(0, 12)} does not match ${actualTree.hash.slice(0, 12)}` };
     }
     return { ok: true, provided: true, kind: 'verify-stack', head: receiptHead, level: receipt.verificationLevel || null };
   }

@@ -13,7 +13,7 @@ disable-model-invocation: true
 如果环境里装了 `impeccable`，两边**按优先级分工，绝不按两套规则互相打架**：
 
 1. **优先级栈（从高到低）**：
-   - **第 1 位（项目事实与用户明示）**：`DESIGN.md`、`PRODUCT.md`、已有代码规范、禾田品牌色与用户明确指定的风格永远优先；
+   - **第 1 位（项目事实与用户明示）**：`DESIGN.md`、`PRODUCT.md`、已有代码规范、已有品牌色与用户明确指定的风格永远优先；
    - **第 2 位（`impeccable` 主导工艺）**：已安装 `impeccable` 时，由它主导视觉方向、改版、专项增强与 UX 评审（先跑其 `context` 并遵循其 `craft-floor.md`）。此时 [references/design-craft.md](references/design-craft.md) 只作“反 AI 模板味”补漏核对——具体字号、行宽、动效属性与 `impeccable` 选定世界观不同时，**以 `impeccable` 为准**；
    - **第 3 位（`kelin-ui` 自足兜底）**：未安装 `impeccable` 时，完整按 [references/design-craft.md](references/design-craft.md) 设计并按本文件六维审查。
 2. **`impeccable` 场景路由（按需调用，不硬跑全套）**：

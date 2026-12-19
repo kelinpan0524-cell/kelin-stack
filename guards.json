@@ -6,14 +6,14 @@
       "rootCause": "PHASES omitted a reflect phase, so required('done') was unreachable",
       "guard": {
         "type": "test",
-        "location": "skills/kelin-verify-stack/tests/mode.test.mjs",
-        "command": "node --test skills/kelin-verify-stack/tests/mode.test.mjs"
+        "location": "tests/mode.test.mjs",
+        "command": "node --test tests/mode.test.mjs"
       },
       "enforcedIn": [
         ".github/workflows/ci.yml"
       ],
       "proof": {
-        "command": "revert the reflect phase, then node --test skills/kelin-verify-stack/tests/mode.test.mjs",
+        "command": "revert the reflect phase, then node --test tests/mode.test.mjs",
         "expected": "fail-on-old"
       }
     },
@@ -23,8 +23,8 @@
       "rootCause": "empty-section scanned level-1 headings; the command regex lacked 跑",
       "guard": {
         "type": "ci",
-        "location": "skills/kelin-verify-stack/scripts/catalog.mjs",
-        "command": "node skills/kelin-verify-stack/scripts/offline-check.mjs"
+        "location": "dev/verify-stack/scripts/catalog-tools.mjs",
+        "command": "node dev/verify-stack/scripts/offline-check.mjs"
       },
       "enforcedIn": [
         ".github/workflows/ci.yml"
@@ -176,14 +176,14 @@
       "rootCause": "nothing at advance time compared .kelin/changed-features.json features against verify.json non-skipped checks[].feature declarations",
       "guard": {
         "type": "test",
-        "location": "skills/kelin-verify-stack/tests/mode.test.mjs",
-        "command": "node --test skills/kelin-verify-stack/tests/mode.test.mjs"
+        "location": "tests/mode.test.mjs",
+        "command": "node --test tests/mode.test.mjs"
       },
       "enforcedIn": [
         ".github/workflows/ci.yml"
       ],
       "proof": {
-        "command": "remove the changed-features.json coverage block from the verify phase in mode.mjs inspect, then node --test skills/kelin-verify-stack/tests/mode.test.mjs",
+        "command": "remove the changed-features.json coverage block from the verify phase in mode-state.mjs inspect, then node --test tests/mode.test.mjs",
         "expected": "fail-on-old"
       }
     },
