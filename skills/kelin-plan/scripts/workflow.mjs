@@ -29,19 +29,18 @@ const HIGH_RISK_PATTERNS = [
 ];
 
 const SUBSTANTIVE_RISK_RE = /(跨文件|多文件|多个文件|两个文件|几个文件|[2-9]\s*个文件|multi[- ]?file|two files|multiple files|权限|审批|鉴权|认证|授权|安全|数据库|数据迁移|表结构|字段变更|迁移|支付|计费|账单|结算|对外接口|公开接口|api\s*契约|webhook|schema|migration|auth|oauth|rbac|permission|payment|billing|public\s+api|breaking\s+change|生产环境|部署)/i;
-const DATA_MUTATION_RISK_RE = /(?:(?:删除|删掉|清除|清空|清理|覆盖|覆写|抹掉|销毁|丢弃|改写)[^\n，。；,;]{0,16}(?:数据|记录|明细|流水|条目|账目|余额|库存|表|库)|(?:直接|强制|永久)?(?:删除|清空|清除|覆盖|覆写)(?:订单|用户|客户)(?![页端栏框词字文标提按注])|(?:数据|记录|明细|流水|余额|库存)[^\n，。；,;]{0,10}(?:删除|清空|清零|归零|清除|覆盖|覆写|销毁|丢弃)|物理删除|硬删除|批量删除|批量覆盖|批量清空|批量更新|删库|删表|清空表|\b(?:drop\s+table|truncate(?:\s+table)?|hard[- ]?delete|bulk[- ]?delete|purge\s+(?:data|records?|orders?|users?)|wipe\s+(?:data|records?|db|database)|(?:delete|remove|overwrite|clear|wipe)\s+(?:[a-z0-9_-]+\s+){0,2}(?:data|records?|orders?|rows?|table|database|inventory|ledger))\b)/i;
+const DATA_MUTATION_RISK_RE = /(?:(?:删除|删掉|清除|清空|清理|覆盖|覆写|抹掉|销毁|丢弃|改写)[^\n，。；,;]{0,16}(?:数据表|主表|底表|业务表|明细表|数据库|库表|数据|记录|明细|流水|条目|账目|余额|库存)|(?:删除|删掉|清除|清空|覆盖|覆写|抹掉|销毁|丢弃|改写)[^\n，。；,;页端栏框词字文标提按注弹卡菜面详头尾图]{0,10}(?:订单|用户|客户|账号|账户|供应商|单据|合同|商品|报价单?)(?!(?:列表|详情|页面?|弹窗|对话框|抽屉|卡片|表单|菜单|按钮|图标|标题|标签|提示|文案|说明|注释|错别字|字样|文本|样式|布局|字段名|列名|表头|栏|框|端|导航|入口|链接|路由|组件))(?![^\n，。；,;]{0,8}(?:文案|提示|错别字|注释|说明|字样|标签|标题|按钮|样式|图标|空行|空格|标点))|(?:数据|记录|明细|流水|余额|库存)[^\n，。；,;]{0,10}(?:删除|清空|清零|归零|清除|覆盖|覆写|销毁|丢弃)|(?:订单|用户|客户|账号|账户|供应商|单据|合同)(?!(?:列表|详情|页面?|弹窗|卡片|表单|按钮|标题|标签|提示|文案|说明|注释|错别字))[^\n，。；,;页端栏框词字文标提按注弹卡菜面详头尾图]{0,8}(?:删除|删掉|清空|清零|清除|覆盖|覆写|销毁|丢弃)|物理删除|硬删除|批量删除|批量覆盖|批量清空|批量更新|删库|删表|清空表|\b(?:drop\s+table|truncate(?:\s+table)?|hard[- ]?delete|bulk[- ]?delete|purge\s+(?:[a-z0-9_-]+\s+){0,2}(?:data|records?|orders?|users?|customers?|accounts?)|wipe\s+(?:[a-z0-9_-]+\s+){0,2}(?:data|records?|db|database)|(?:delete|remove|overwrite|clear|wipe)\s+(?:[a-z0-9_-]+\s+){0,3}(?:data|records?|orders?|users?|customers?|accounts?|contracts?|invoices?|rows?|table|database|inventory|ledger)(?!\s+(?:page|modal|dialog|card|label|copy|text|button|title|tooltip|comment|typo|heading|banner|icon|style|css)\b))\b)/i;
 const URL_RE = /\bhttps?:\/\/[^\s"'`)）\]】]+/gi;
-const PATH_TOKEN_RE = /(?:\.?[A-Za-z0-9_-]+\/)+[A-Za-z0-9._-]+|\b[A-Za-z0-9_-]+\.[A-Za-z0-9]{1,10}\b|\.env(?:\.[A-Za-z0-9._-]+)?/g;
+const PATH_TOKEN_RE = /(?:\.{1,2}\/)?(?:[A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*\/)+[A-Za-z0-9._-]+|\b[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+\b|(?<![A-Za-z0-9_.-])\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*/g;
 const NON_FILE_TOKEN_RE = /^(?:v?\d+(?:\.\d+)+[a-z]?|(?:node|next|vue|nuxt|react|express|nest)\.js)$/i;
-const DOMAIN_TLD_RE = /\.(?:com|org|net|io|cn|gov|edu|dev|app|ai)$/i;
+const DOMAIN_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|cn|gov|edu|dev|app|ai)(?:\/|$)/i;
 const isKelinRuntime = (rel) => /(?:^|\/)\.kelin(?:\/(?!ci(?:\/|$)).*)?$/.test(rel);
 
 const isLikelyFilePath = (token) => {
   const norm = String(token || '').replace(/\\/g, '/').replace(/^\.\//, '');
-  if (!norm || NON_FILE_TOKEN_RE.test(norm)) return false;
+  if (!norm || NON_FILE_TOKEN_RE.test(norm) || DOMAIN_RE.test(norm)) return false;
   if (norm.includes('/')) return true;
   if (/^\.env(?:\.|$)/i.test(norm)) return true;
-  if (DOMAIN_TLD_RE.test(norm)) return false;
   return /\.[a-z][a-z0-9]{0,9}$/i.test(norm);
 };
 

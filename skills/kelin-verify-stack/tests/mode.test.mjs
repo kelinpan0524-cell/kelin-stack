@@ -1182,16 +1182,30 @@ test('light mode blocks substantive risk on route/init/build/verify, enforces au
   assert.equal(rAuth.mode, 'feature');
   const rOrderDel = JSON.parse(run(['route', '--task', '在 src/orders.ts 改一行，把取消订单改成直接删除订单数据'], routeDir).stdout);
   assert.equal(rOrderDel.mode, 'feature');
+  const rOrderDetDel = JSON.parse(run(['route', '--task', '改一行，取消订单时直接删除该订单'], routeDir).stdout);
+  assert.equal(rOrderDetDel.mode, 'feature');
+  const rCustDetDel = JSON.parse(run(['route', '--task', '小修：删除当前这条客户记录'], routeDir).stdout);
+  assert.equal(rCustDetDel.mode, 'feature');
+  const rHistOrderClear = JSON.parse(run(['route', '--task', '小修：清空对应历史订单'], routeDir).stdout);
+  assert.equal(rHistOrderClear.mode, 'feature');
+  const rEnEntityDel = JSON.parse(run(['route', '--task', 'light: delete this user on cancel'], routeDir).stdout);
+  assert.equal(rEnEntityDel.mode, 'feature');
   const rBulkOverwrite = JSON.parse(run(['route', '--task', '小修：改为导入时直接覆盖库存数据'], routeDir).stdout);
   assert.equal(rBulkOverwrite.mode, 'feature');
   const rTwoPaths = JSON.parse(run(['route', '--task', '小修：修改 src/a.ts 和 src/b.ts 两处文案'], routeDir).stdout);
   assert.equal(rTwoPaths.mode, 'feature');
+  const rMultiDotPaths = JSON.parse(run(['route', '--task', '小修：修改 app.component.ts 和 app.component.html 的文案'], routeDir).stdout);
+  assert.equal(rMultiDotPaths.mode, 'feature');
   const rSafe = JSON.parse(run(['route', '--task', '在 src/copy.ts 改一行按钮文案'], routeDir).stdout);
   assert.equal(rSafe.mode, 'light');
   const rSafeDeleteCopy = JSON.parse(run(['route', '--task', '小修：删掉按钮上的多余提示文案'], routeDir).stdout);
   assert.equal(rSafeDeleteCopy.mode, 'light');
   const rSafeDeleteOrderLabel = JSON.parse(run(['route', '--task', '小修：在 src/copy.ts 删掉订单页提示里的错别字'], routeDir).stdout);
   assert.equal(rSafeDeleteOrderLabel.mode, 'light');
+  const rSafeDeleteOrderListLabel = JSON.parse(run(['route', '--task', '小修：在 src/copy.ts 删掉订单列表页提示里的错别字'], routeDir).stdout);
+  assert.equal(rSafeDeleteOrderListLabel.mode, 'light');
+  const rSafeDomain = JSON.parse(run(['route', '--task', '小修：把 src/copy.ts 里的 docs.example.com 链接文案改短'], routeDir).stdout);
+  assert.equal(rSafeDomain.mode, 'light');
   const rSafeSameFileTwice = JSON.parse(run(['route', '--task', '小修：把 ./src/copy.ts 里的 v0.31.0 改成 v0.32.0 并顺手润色 src/copy.ts'], routeDir).stdout);
   assert.equal(rSafeSameFileTwice.mode, 'light');
 
@@ -1199,10 +1213,14 @@ test('light mode blocks substantive risk on route/init/build/verify, enforces au
   assert.equal(run(['init', '--mode', 'light', '--task', '在 src/auth.ts 改一行权限判断'], routeDir).code, 2);
   assert.equal(run(['init', '--mode', 'light', '--task', '跨模块小修，修改两个文件的审批权限判断'], routeDir).code, 2);
   assert.equal(run(['init', '--mode', 'light', '--task', '在 src/orders.ts 改一行，把取消订单改成直接删除订单数据'], routeDir).code, 2);
+  assert.equal(run(['init', '--mode', 'light', '--task', '改一行，取消订单时直接删除该订单'], routeDir).code, 2);
   assert.equal(run(['init', '--mode', 'light', '--task', '小修：修改 src/a.ts 和 src/b.ts 两处文案'], routeDir).code, 2);
+  assert.equal(run(['init', '--mode', 'light', '--task', '小修：修改 app.component.ts 和 app.component.html 的文案'], routeDir).code, 2);
   assert.equal(existsSync(path.join(routeDir, '.kelin', 'state.json')), false, 'rejected light init must not write state.json');
   assert.equal(assessLightScope(routeDir, { task: '在 src/orders.ts 改一行，把取消订单改成直接删除订单数据' }, path.join(routeDir, 'src', 'orders.ts')).needsPlan, true);
+  assert.equal(assessLightScope(routeDir, { task: '改一行，取消订单时直接删除该订单' }, path.join(routeDir, 'src', 'orders.ts')).needsPlan, true);
   assert.equal(assessLightScope(routeDir, { task: '小修：删掉按钮上的多余提示文案' }, path.join(routeDir, 'src', 'copy.ts')).needsPlan, false);
+  assert.equal(assessLightScope(routeDir, { task: '小修：在 src/copy.ts 删掉订单列表页提示里的错别字' }, path.join(routeDir, 'src', 'copy.ts')).needsPlan, false);
 
   // R1 P2: changedRepoFiles must not fall through from up-to-date origin/main (=== HEAD) to a stale local main
   const staleMainRepo = await mkdtemp(path.join(tmpdir(), 'kelin-stale-main-'));
