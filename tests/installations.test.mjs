@@ -430,4 +430,26 @@ test('install.sh blocks symlinked .agents or skills target dirs across Codex/Ant
   assert.equal(updatedManifest.entries.includes('kelin-goal'), false);
   assert.equal(updatedManifest.entries.length, 31);
   assert.equal(readFileSync(join(lexProj, '.agents/skills/kelin-goal/SKILL.md'), 'utf8'), 'LEX_KEEP\n');
+
+  // 2e. Paths containing newline (\n) or carriage return (\r) are rejected across install & uninstall without truncating to outside dirs (R3-01)
+  const nlWork = join(dir, 'nl-work');
+  const nlProj = join(nlWork, 'proj\nline2');
+  const decoyTruncated = join(nlWork, 'line2');
+  mkdirSync(nlProj, { recursive: true });
+  put(join(decoyTruncated, 'kelin-goal/SKILL.md'), 'DECOY_KEEP\n');
+  put(join(decoyTruncated, '.kelin-install.json'), oldManifest);
+
+  for (const extra of [
+    ['--host', 'codex', '--scope', 'project', '--path', nlProj],
+    ['--host', 'codex', '--scope', 'project', '--path', nlProj, '--dry-run'],
+    ['--host', 'codex', '--scope', 'project', '--path', nlProj, '--uninstall'],
+    ['--host', 'antigravity', '--scope', 'project', '--path', nlProj],
+    ['--host', 'codex', '--scope', 'project', '--path', join(nlWork, 'proj\rline2')],
+  ]) {
+    const res = spawnSync('bash', [join(root, 'install.sh'), ...extra], { cwd: nlWork, env, encoding: 'utf8' });
+    assert.notEqual(res.status, 0, `newline/CR path must fail: ${JSON.stringify(extra)}`);
+    assert.equal(existsSync(join(nlProj, '.agents')), false, 'must not create .agents inside rejected newline path');
+    assert.equal(readFileSync(join(decoyTruncated, 'kelin-goal/SKILL.md'), 'utf8'), 'DECOY_KEEP\n');
+    assert.equal(readFileSync(join(decoyTruncated, '.kelin-install.json'), 'utf8'), oldManifest);
+  }
 });

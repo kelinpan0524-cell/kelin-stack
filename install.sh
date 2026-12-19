@@ -93,6 +93,12 @@ guard_skills_dir() {
   python3 - "$label" "$scope_root" "$dir" "$MANIFEST_NAME" <<'PY' || return 1
 import os, pathlib, sys
 label, scope_arg, dir_arg, mf_name = sys.argv[1:5]
+def assert_no_newline(val, kind):
+    if "\n" in val or "\r" in val:
+        sys.stderr.write(f"拒绝操作 {label} 含换行符的{kind}: {val!r}\n")
+        sys.exit(1)
+assert_no_newline(scope_arg, "安装根路径")
+assert_no_newline(dir_arg, "技能目标路径")
 raw_scope_str = scope_arg if os.path.isabs(scope_arg) else os.path.join(os.getcwd(), scope_arg)
 raw_dest_str = dir_arg if os.path.isabs(dir_arg) else os.path.join(os.getcwd(), dir_arg)
 lex_scope = pathlib.Path(os.path.abspath(scope_arg))
@@ -136,9 +142,29 @@ if mf.is_symlink():
 if os.path.lexists(mf) and not mf.is_file():
     sys.stderr.write(f"拒绝操作非文件安装清单: {mf}\n")
     sys.exit(1)
-print(str(raw_scope_real))
-print(str(cursor))
+scope_out = str(raw_scope_real)
+dest_out = str(cursor)
+assert_no_newline(scope_out, "规范安装根路径")
+assert_no_newline(dest_out, "规范技能目标路径")
+print(scope_out)
+print(dest_out)
 PY
+}
+
+read_guard_pair() {
+  local raw="$1"
+  local line1="" line2="" extra=""
+  if ! { IFS= read -r line1 && IFS= read -r line2 && ! IFS= read -r extra; } <<< "$raw"; then
+    echo "内部校验异常：路径规范化输出不是恰好两行。" >&2
+    return 1
+  fi
+  if [[ -z "$line1" || -z "$line2" || "$line1" != /* || "$line2" != /* ]]; then
+    echo "内部校验异常：规范化路径非合法绝对路径。" >&2
+    return 1
+  fi
+  GUARD_SCOPE="$line1"
+  GUARD_DEST="$line2"
+  return 0
 }
 
 validate_source_skills() {
@@ -244,7 +270,8 @@ if [[ $CLEAN_LEGACY -eq 1 ]]; then
   fi
   LEGACY_DIR="$HOME/.gemini/antigravity-cli/skills"
   GUARD_OUT=$(guard_skills_dir "Antigravity" "$HOME" "$LEGACY_DIR") || exit 1
-  { IFS= read -r _; IFS= read -r LEGACY_DIR; } <<< "$GUARD_OUT"
+  read_guard_pair "$GUARD_OUT" || exit 1
+  LEGACY_DIR="$GUARD_DEST"
   rc=0
   uninstall_skills_dir "$LEGACY_DIR" || rc=$?
   if [[ $rc -eq 0 ]]; then
@@ -265,7 +292,8 @@ if [[ "$HOST" == "hermes" && "$SCOPE" == "user" && -z "$SUBSET" ]]; then
   HERMES_BASE="${HERMES_HOME:-$HOME/.hermes}"
   if [[ $UNINSTALL -eq 1 ]]; then
     GUARD_OUT=$(guard_skills_dir "Hermes" "$HERMES_BASE" "$HERMES_BASE/skills") || exit 1
-    { IFS= read -r _; IFS= read -r HERMES_SKILLS_DIR; } <<< "$GUARD_OUT"
+    read_guard_pair "$GUARD_OUT" || exit 1
+    HERMES_SKILLS_DIR="$GUARD_DEST"
     REMOVED_ANY=0
     H_ARGS=(--repo "$REPO" --uninstall)
     [[ $DRY -eq 1 ]] && H_ARGS+=(--dry-run)
@@ -303,7 +331,8 @@ if [[ "$HOST" == "workbuddy" && "$SCOPE" == "user" && -z "$SUBSET" ]]; then
   [[ -f "$WB_SCRIPT" ]] || { echo "找不到 ${WB_SCRIPT}"; exit 2; }
   if [[ $UNINSTALL -eq 1 ]]; then
     GUARD_OUT=$(guard_skills_dir "WorkBuddy" "$HOME" "$HOME/.workbuddy/skills") || exit 1
-    { IFS= read -r _; IFS= read -r WB_SKILLS_DIR; } <<< "$GUARD_OUT"
+    read_guard_pair "$GUARD_OUT" || exit 1
+    WB_SKILLS_DIR="$GUARD_DEST"
     REMOVED_ANY=0
     WB_ARGS=(--repo "$REPO" --uninstall)
     [[ $DRY -eq 1 ]] && WB_ARGS+=(--dry-run)
@@ -347,7 +376,8 @@ if [[ $PLUGIN_MODE -eq 1 ]]; then
   LOCK_FILE="$PLUGINS_ROOT/.kelin-stack.lock"
 
   GUARD_OUT=$(guard_skills_dir "Antigravity" "$HOME" "$PLUGINS_ROOT") || exit 1
-  { IFS= read -r _; IFS= read -r PLUGINS_ROOT; } <<< "$GUARD_OUT"
+  read_guard_pair "$GUARD_OUT" || exit 1
+  PLUGINS_ROOT="$GUARD_DEST"
   DEST="$PLUGINS_ROOT/$PLUGIN_NAME"
   LOCK_FILE="$PLUGINS_ROOT/.kelin-stack.lock"
 
@@ -412,7 +442,8 @@ PY
     fi
     for skill_dir in "$HOME/.gemini/config/skills" "$HOME/.gemini/antigravity-cli/skills"; do
       GUARD_OUT=$(guard_skills_dir "Antigravity" "$HOME" "$skill_dir") || exit 1
-      { IFS= read -r _; IFS= read -r skill_dir; } <<< "$GUARD_OUT"
+      read_guard_pair "$GUARD_OUT" || exit 1
+      skill_dir="$GUARD_DEST"
       rc=0
       uninstall_skills_dir "$skill_dir" || rc=$?
       if [[ $rc -eq 0 ]]; then
@@ -575,7 +606,9 @@ case "$HOST:$SCOPE" in
   *) echo "不支持的组合: host=${HOST} scope=${SCOPE}"; exit 2 ;;
 esac
 GUARD_OUT=$(guard_skills_dir "$HOST" "$SCOPE_ROOT" "$DEST") || exit 1
-{ IFS= read -r SCOPE_ROOT; IFS= read -r DEST; } <<< "$GUARD_OUT"
+read_guard_pair "$GUARD_OUT" || exit 1
+SCOPE_ROOT="$GUARD_SCOPE"
+DEST="$GUARD_DEST"
 [[ "$SCOPE" == "project" ]] && TARGET="$SCOPE_ROOT"
 
 if [[ $UNINSTALL -eq 1 ]]; then
