@@ -93,18 +93,29 @@ guard_skills_dir() {
   python3 - "$label" "$scope_root" "$dir" "$MANIFEST_NAME" <<'PY' || return 1
 import os, pathlib, sys
 label, scope_arg, dir_arg, mf_name = sys.argv[1:5]
-scope = pathlib.Path(os.path.abspath(scope_arg))
-dest = pathlib.Path(os.path.abspath(dir_arg))
-if scope.is_symlink():
-    sys.stderr.write(f"拒绝操作 {label} 符号链接安装根: {scope}（保护外部共享目录不被误写或误删）\n")
+raw_scope_str = scope_arg if os.path.isabs(scope_arg) else os.path.join(os.getcwd(), scope_arg)
+raw_dest_str = dir_arg if os.path.isabs(dir_arg) else os.path.join(os.getcwd(), dir_arg)
+lex_scope = pathlib.Path(os.path.abspath(scope_arg))
+lex_dest = pathlib.Path(os.path.abspath(dir_arg))
+raw_scope_real = pathlib.Path(os.path.realpath(raw_scope_str))
+lex_scope_real = pathlib.Path(os.path.realpath(str(lex_scope)))
+if raw_scope_real != lex_scope_real:
+    sys.stderr.write(f"拒绝操作 {label} 含跨软链 '..' 的模糊路径: {scope_arg}（真实解析与词法折叠不一致）\n")
     sys.exit(1)
-scope_real = scope.resolve()
+raw_dest_real = pathlib.Path(os.path.realpath(raw_dest_str))
+lex_dest_real = pathlib.Path(os.path.realpath(str(lex_dest)))
+if raw_dest_real != lex_dest_real:
+    sys.stderr.write(f"拒绝操作 {label} 含跨软链 '..' 的目标路径: {dir_arg}（真实解析与词法折叠不一致）\n")
+    sys.exit(1)
+if lex_scope.is_symlink():
+    sys.stderr.write(f"拒绝操作 {label} 符号链接安装根: {lex_scope}（保护外部共享目录不被误写或误删）\n")
+    sys.exit(1)
 try:
-    rel = dest.relative_to(scope)
+    rel = lex_dest.relative_to(lex_scope)
 except ValueError:
-    sys.stderr.write(f"拒绝操作 {label} 越界技能目录: {dest}\n")
+    sys.stderr.write(f"拒绝操作 {label} 越界技能目录: {lex_dest}\n")
     sys.exit(1)
-cursor = scope
+cursor = raw_scope_real
 for part in rel.parts:
     cursor = cursor / part
     if cursor.is_symlink():
@@ -115,16 +126,18 @@ for part in rel.parts:
             sys.stderr.write(f"拒绝操作 {label} 非目录路径: {cursor}\n")
             sys.exit(1)
         resolved = cursor.resolve()
-        if resolved != scope_real and scope_real not in resolved.parents:
+        if resolved != raw_scope_real and raw_scope_real not in resolved.parents:
             sys.stderr.write(f"拒绝操作 {label} 越界技能目录: {cursor}\n")
             sys.exit(1)
-mf = dest / mf_name
+mf = cursor / mf_name
 if mf.is_symlink():
     sys.stderr.write(f"拒绝操作符号链接安装清单: {mf}\n")
     sys.exit(1)
 if os.path.lexists(mf) and not mf.is_file():
     sys.stderr.write(f"拒绝操作非文件安装清单: {mf}\n")
     sys.exit(1)
+print(str(raw_scope_real))
+print(str(cursor))
 PY
 }
 
@@ -133,6 +146,8 @@ validate_source_skills() {
   shift
   python3 - "$src_dir" "$@" <<'PY' || return $?
 import os, pathlib, re, sys
+def raise_walk_error(err):
+    raise err
 src_path = pathlib.Path(sys.argv[1])
 if src_path.is_symlink() or not src_path.is_dir():
     sys.stderr.write(f"拒绝读取非法源技能根目录: {src_path}\n")
@@ -165,7 +180,7 @@ for name in names:
     if skill_md.is_symlink() or not skill_md.is_file():
         sys.stderr.write(f"源技能缺少有效 SKILL.md: {cand}\n")
         sys.exit(1)
-    for dirpath, dirnames, filenames in os.walk(cand, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(cand, followlinks=False, onerror=raise_walk_error):
         cur = pathlib.Path(dirpath)
         for entry in dirnames + filenames:
             child = cur / entry
@@ -182,6 +197,8 @@ copy_skills_filtered() {
   shift 2
   python3 - "$src_dir" "$dst_root" "$@" <<'PY' || return 1
 import os, pathlib, re, shutil, sys
+def raise_walk_error(err):
+    raise err
 src_root = pathlib.Path(sys.argv[1]).resolve()
 dst_root = pathlib.Path(sys.argv[2]).resolve()
 names = sys.argv[3:]
@@ -206,7 +223,7 @@ for name in names:
             sys.exit(f"refuse deleting target outside destination: {dst_skill}")
         shutil.rmtree(resolved_dst) if resolved_dst.is_dir() else os.remove(resolved_dst)
     dst_skill.mkdir(parents=True, exist_ok=True)
-    for dirpath, dirnames, filenames in os.walk(src_skill, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(src_skill, followlinks=False, onerror=raise_walk_error):
         cur = pathlib.Path(dirpath)
         for entry in dirnames + filenames:
             if (cur / entry).is_symlink():
@@ -226,7 +243,8 @@ if [[ $CLEAN_LEGACY -eq 1 ]]; then
     exit 2
   fi
   LEGACY_DIR="$HOME/.gemini/antigravity-cli/skills"
-  guard_skills_dir "Antigravity" "$HOME" "$LEGACY_DIR" || exit 1
+  GUARD_OUT=$(guard_skills_dir "Antigravity" "$HOME" "$LEGACY_DIR") || exit 1
+  { IFS= read -r _; IFS= read -r LEGACY_DIR; } <<< "$GUARD_OUT"
   rc=0
   uninstall_skills_dir "$LEGACY_DIR" || rc=$?
   if [[ $rc -eq 0 ]]; then
@@ -246,7 +264,8 @@ if [[ "$HOST" == "hermes" && "$SCOPE" == "user" && -z "$SUBSET" ]]; then
   [[ -f "$HERMES_SCRIPT" ]] || { echo "找不到 ${HERMES_SCRIPT}"; exit 2; }
   HERMES_BASE="${HERMES_HOME:-$HOME/.hermes}"
   if [[ $UNINSTALL -eq 1 ]]; then
-    guard_skills_dir "Hermes" "$HERMES_BASE" "$HERMES_BASE/skills" || exit 1
+    GUARD_OUT=$(guard_skills_dir "Hermes" "$HERMES_BASE" "$HERMES_BASE/skills") || exit 1
+    { IFS= read -r _; IFS= read -r HERMES_SKILLS_DIR; } <<< "$GUARD_OUT"
     REMOVED_ANY=0
     H_ARGS=(--repo "$REPO" --uninstall)
     [[ $DRY -eq 1 ]] && H_ARGS+=(--dry-run)
@@ -258,7 +277,7 @@ if [[ "$HOST" == "hermes" && "$SCOPE" == "user" && -z "$SUBSET" ]]; then
       exit "$rc"
     fi
     rc=0
-    uninstall_skills_dir "$HERMES_BASE/skills" || rc=$?
+    uninstall_skills_dir "$HERMES_SKILLS_DIR" || rc=$?
     if [[ $rc -eq 0 ]]; then
       REMOVED_ANY=1
     elif [[ $rc -ne 3 ]]; then
@@ -283,7 +302,8 @@ if [[ "$HOST" == "workbuddy" && "$SCOPE" == "user" && -z "$SUBSET" ]]; then
   WB_SCRIPT="$REPO/skills/kelin-mode/scripts/install-workbuddy.mjs"
   [[ -f "$WB_SCRIPT" ]] || { echo "找不到 ${WB_SCRIPT}"; exit 2; }
   if [[ $UNINSTALL -eq 1 ]]; then
-    guard_skills_dir "WorkBuddy" "$HOME" "$HOME/.workbuddy/skills" || exit 1
+    GUARD_OUT=$(guard_skills_dir "WorkBuddy" "$HOME" "$HOME/.workbuddy/skills") || exit 1
+    { IFS= read -r _; IFS= read -r WB_SKILLS_DIR; } <<< "$GUARD_OUT"
     REMOVED_ANY=0
     WB_ARGS=(--repo "$REPO" --uninstall)
     [[ $DRY -eq 1 ]] && WB_ARGS+=(--dry-run)
@@ -295,7 +315,7 @@ if [[ "$HOST" == "workbuddy" && "$SCOPE" == "user" && -z "$SUBSET" ]]; then
       exit "$rc"
     fi
     rc=0
-    uninstall_skills_dir "$HOME/.workbuddy/skills" || rc=$?
+    uninstall_skills_dir "$WB_SKILLS_DIR" || rc=$?
     if [[ $rc -eq 0 ]]; then
       REMOVED_ANY=1
     elif [[ $rc -ne 3 ]]; then
@@ -326,8 +346,12 @@ if [[ $PLUGIN_MODE -eq 1 ]]; then
   DEST="$PLUGINS_ROOT/$PLUGIN_NAME"
   LOCK_FILE="$PLUGINS_ROOT/.kelin-stack.lock"
 
+  GUARD_OUT=$(guard_skills_dir "Antigravity" "$HOME" "$PLUGINS_ROOT") || exit 1
+  { IFS= read -r _; IFS= read -r PLUGINS_ROOT; } <<< "$GUARD_OUT"
+  DEST="$PLUGINS_ROOT/$PLUGIN_NAME"
+  LOCK_FILE="$PLUGINS_ROOT/.kelin-stack.lock"
+
   if [[ $UNINSTALL -eq 1 ]]; then
-    guard_skills_dir "Antigravity" "$HOME" "$PLUGINS_ROOT" || exit 1
     REMOVED_ANY=0
     if [[ -e "$DEST" || -L "$DEST" ]]; then
       python3 - "$PLUGINS_ROOT" "$DEST" "$MANIFEST_NAME" "$LOCK_FILE" "$DRY" <<'PY'
@@ -387,7 +411,8 @@ PY
       REMOVED_ANY=1
     fi
     for skill_dir in "$HOME/.gemini/config/skills" "$HOME/.gemini/antigravity-cli/skills"; do
-      guard_skills_dir "Antigravity" "$HOME" "$skill_dir" || exit 1
+      GUARD_OUT=$(guard_skills_dir "Antigravity" "$HOME" "$skill_dir") || exit 1
+      { IFS= read -r _; IFS= read -r skill_dir; } <<< "$GUARD_OUT"
       rc=0
       uninstall_skills_dir "$skill_dir" || rc=$?
       if [[ $rc -eq 0 ]]; then
@@ -411,7 +436,6 @@ PY
 
   [[ -f "$REPO/.antigravity-plugin/plugin.json" ]] || { echo "找不到 ${REPO}/.antigravity-plugin/plugin.json"; exit 2; }
   [[ -f "$REPO/hooks.json" ]] || { echo "找不到 ${REPO}/hooks.json"; exit 2; }
-  guard_skills_dir "Antigravity" "$HOME" "$PLUGINS_ROOT" || exit 1
 
   AGY_SKILLS_STR=$(validate_source_skills "$SRC" --all) || exit $?
   read -ra AGY_SKILLS <<< "$AGY_SKILLS_STR"
@@ -550,7 +574,9 @@ case "$HOST:$SCOPE" in
   hermes:user) SCOPE_ROOT="${HERMES_HOME:-$HOME/.hermes}"; DEST="$SCOPE_ROOT/skills" ;;
   *) echo "不支持的组合: host=${HOST} scope=${SCOPE}"; exit 2 ;;
 esac
-guard_skills_dir "$HOST" "$SCOPE_ROOT" "$DEST" || exit 1
+GUARD_OUT=$(guard_skills_dir "$HOST" "$SCOPE_ROOT" "$DEST") || exit 1
+{ IFS= read -r SCOPE_ROOT; IFS= read -r DEST; } <<< "$GUARD_OUT"
+[[ "$SCOPE" == "project" ]] && TARGET="$SCOPE_ROOT"
 
 if [[ $UNINSTALL -eq 1 ]]; then
   rc=0
@@ -690,7 +716,7 @@ fi
 [[ $DRY -eq 1 ]] && { echo "(dry-run，未写入)"; exit 0; }
 
 mkdir -p "$DEST"
-guard_skills_dir "$HOST" "$SCOPE_ROOT" "$DEST" || exit 1
+guard_skills_dir "$HOST" "$SCOPE_ROOT" "$DEST" >/dev/null || exit 1
 INSTALLED=()
 TO_COPY=()
 for name in "${SELECTED[@]}"; do
@@ -728,17 +754,17 @@ if [[ ${#TO_COPY[@]} -gt 0 ]]; then
 fi
 
 if [[ -z "$SUBSET" && ${#RETIRED_LIST[@]} -gt 0 ]]; then
-  guard_skills_dir "$HOST" "$SCOPE_ROOT" "$DEST" || exit 1
+  guard_skills_dir "$HOST" "$SCOPE_ROOT" "$DEST" >/dev/null || exit 1
   python3 - "$SCOPE_ROOT" "$DEST" ${RETIRED_LIST[@]+"${RETIRED_LIST[@]}"} <<'PY' || exit 1
 import os, pathlib, re, shutil, sys
-scope = pathlib.Path(os.path.abspath(sys.argv[1]))
-dest = pathlib.Path(os.path.abspath(sys.argv[2]))
+scope = pathlib.Path(sys.argv[1])
+dest = pathlib.Path(sys.argv[2])
 if scope.is_symlink() or dest.is_symlink():
     sys.exit(f"refuse symlink scope or destination: {dest}")
-scope_real = scope.resolve()
-base = dest.resolve()
-if base != scope_real and scope_real not in base.parents:
-    sys.exit(f"refuse destination outside scope root: {dest}")
+scope_real = pathlib.Path(os.path.realpath(str(scope)))
+base = pathlib.Path(os.path.realpath(str(dest)))
+if base != dest or scope_real != scope or (base != scope_real and scope_real not in base.parents):
+    sys.exit(f"refuse non-canonical or escaped destination: {dest}")
 slug = re.compile(r"^kelin-[a-z0-9-]+$")
 for name in sys.argv[3:]:
     if not slug.fullmatch(name):

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
@@ -300,6 +300,21 @@ test('install.sh rejects symlinked or invalid source skills without mutating ext
   }
   rmSync(join(fakeRepo, 'skills/kelin-empty'), { recursive: true, force: true });
 
+  // 1d. Unreadable source subdirectory fails instead of being silently skipped by os.walk (P2-01)
+  if (typeof process.getuid === 'function' && process.getuid() !== 0) {
+    const lockedDir = join(fakeRepo, 'skills/kelin-plan/locked');
+    mkdirSync(lockedDir, { recursive: true });
+    put(join(lockedDir, 'secret.txt'), 'unreadable\n');
+    chmodSync(lockedDir, 0o000);
+    try {
+      const lockedRes = spawnSync('bash', ['install.sh', '--host', 'codex', '--scope', 'user'], { cwd: fakeRepo, env, encoding: 'utf8' });
+      assert.notEqual(lockedRes.status, 0, 'unreadable source subdir must fail rather than skip silently');
+    } finally {
+      chmodSync(lockedDir, 0o755);
+      rmSync(lockedDir, { recursive: true, force: true });
+    }
+  }
+
   // Clean fakeRepo installs cleanly and filters tests/ at copy time
   const okCodex = spawnSync('bash', ['install.sh', '--host', 'codex', '--scope', 'user'], { cwd: fakeRepo, env, encoding: 'utf8' });
   assert.equal(okCodex.status, 0, `${okCodex.stdout}\n${okCodex.stderr}`);
@@ -374,4 +389,45 @@ test('install.sh blocks symlinked .agents or skills target dirs across Codex/Ant
   const userAgySub = spawnSync('bash', [join(root, 'install.sh'), '--host', 'antigravity', '--scope', 'user', '--subset', 'kelin-mode'], { cwd: root, env, encoding: 'utf8' });
   assert.notEqual(userAgySub.status, 0, 'symlinked ~/.gemini/config/skills must fail');
   assertSharedIntact('user agy subset');
+
+  // 2d. --path containing symlink + '..' (where lexical collapse != OS resolution) is rejected without touching either directory
+  const lexParent = join(dir, 'lex-parent');
+  const realParent = join(dir, 'real-parent/nested');
+  const shortcutTarget = join(realParent, 'shortcut-target');
+  const lexProj = join(lexParent, 'target-proj');
+  const realProj = join(realParent, 'target-proj');
+  mkdirSync(lexParent, { recursive: true });
+  mkdirSync(shortcutTarget, { recursive: true });
+  mkdirSync(join(realParent, 'real-sub'), { recursive: true });
+  symlinkSync(shortcutTarget, join(lexParent, 'shortcut'));
+
+  put(join(lexProj, '.agents/skills/kelin-goal/SKILL.md'), 'LEX_KEEP\n');
+  put(join(lexProj, '.agents/skills/.kelin-install.json'), oldManifest);
+  put(join(realProj, '.agents/skills/kelin-goal/SKILL.md'), 'REAL_KEEP\n');
+  put(join(realProj, '.agents/skills/.kelin-install.json'), oldManifest);
+
+  const ambiguousPath = `${lexParent}/shortcut/../target-proj`;
+  for (const extra of [
+    ['--host', 'codex', '--scope', 'project', '--path', ambiguousPath],
+    ['--host', 'codex', '--scope', 'project', '--path', ambiguousPath, '--dry-run'],
+    ['--host', 'codex', '--scope', 'project', '--path', ambiguousPath, '--uninstall'],
+    ['--host', 'antigravity', '--scope', 'project', '--path', ambiguousPath],
+  ]) {
+    const res = spawnSync('bash', [join(root, 'install.sh'), ...extra], { cwd: root, env, encoding: 'utf8' });
+    assert.notEqual(res.status, 0, `symlink + '..' path must fail: ${extra.join(' ')}`);
+    assert.equal(readFileSync(join(lexProj, '.agents/skills/kelin-goal/SKILL.md'), 'utf8'), 'LEX_KEEP\n');
+    assert.equal(readFileSync(join(lexProj, '.agents/skills/.kelin-install.json'), 'utf8'), oldManifest);
+    assert.equal(readFileSync(join(realProj, '.agents/skills/kelin-goal/SKILL.md'), 'utf8'), 'REAL_KEEP\n');
+    assert.equal(readFileSync(join(realProj, '.agents/skills/.kelin-install.json'), 'utf8'), oldManifest);
+  }
+
+  // Contrast: normal '..' through a real directory (no symlink divergence) upgrades cleanly and removes retired skills + manifest entry in lockstep
+  const normalDotDot = `${realParent}/real-sub/../target-proj`;
+  const okDotDot = spawnSync('bash', [join(root, 'install.sh'), '--host', 'codex', '--scope', 'project', '--path', normalDotDot], { cwd: root, env, encoding: 'utf8' });
+  assert.equal(okDotDot.status, 0, `${okDotDot.stdout}\n${okDotDot.stderr}`);
+  assert.equal(existsSync(join(realProj, '.agents/skills/kelin-goal')), false, 'retired skill must be removed from real target');
+  const updatedManifest = JSON.parse(readFileSync(join(realProj, '.agents/skills/.kelin-install.json'), 'utf8'));
+  assert.equal(updatedManifest.entries.includes('kelin-goal'), false);
+  assert.equal(updatedManifest.entries.length, 31);
+  assert.equal(readFileSync(join(lexProj, '.agents/skills/kelin-goal/SKILL.md'), 'utf8'), 'LEX_KEEP\n');
 });
