@@ -16,13 +16,6 @@
       ]
     },
     {
-      "query": "这次到底要做到什么程度，定个目标",
-      "expect": "kelin-goal",
-      "cues": [
-        "目标契约"
-      ]
-    },
-    {
       "query": "这个需求先规划一下，拆个任务",
       "expect": "kelin-plan",
       "cues": [
@@ -42,13 +35,6 @@
       "cues": [
         "设计草图",
         "候选"
-      ]
-    },
-    {
-      "query": "改这里会影响哪些调用方，影响面多大",
-      "expect": "kelin-blast-radius",
-      "cues": [
-        "影响面"
       ]
     },
     {
@@ -73,13 +59,6 @@
       ]
     },
     {
-      "query": "先写测试再改，TDD 走一遍",
-      "expect": "kelin-tdd",
-      "cues": [
-        "测试先行"
-      ]
-    },
-    {
       "query": "怎么证明 AI 写的代码是对的",
       "expect": "kelin-correctness",
       "cues": [
@@ -92,13 +71,6 @@
       "cues": [
         "验收断言",
         "跑个验收"
-      ]
-    },
-    {
-      "query": "循环跑到通过为止，但要设停止条件",
-      "expect": "kelin-loop",
-      "cues": [
-        "停止条件"
       ]
     },
     {
@@ -188,13 +160,6 @@
       ]
     },
     {
-      "query": "记一下这个决定，为什么选方案 A",
-      "expect": "kelin-decision-log",
-      "cues": [
-        "决策日志"
-      ]
-    },
-    {
       "query": "我们做到哪了，接着上次继续",
       "expect": "kelin-recall",
       "cues": [
@@ -213,20 +178,6 @@
       "expect": "kelin-principles",
       "cues": [
         "操作底线"
-      ]
-    },
-    {
-      "query": "skill 有没有测过，加个 eval",
-      "expect": "kelin-evals",
-      "cues": [
-        "给 skill 自己做验收"
-      ]
-    },
-    {
-      "query": "更新一下 skill 索引和 agents digest",
-      "expect": "kelin-docs",
-      "cues": [
-        "生成文档"
       ]
     },
     {
@@ -255,27 +206,6 @@
       "expect": "kelin-verify-app",
       "cues": [
         "本地验证 skill"
-      ]
-    },
-    {
-      "query": "测试太多太慢，哪些可以删",
-      "expect": "kelin-test-audit",
-      "cues": [
-        "低价值测试"
-      ]
-    },
-    {
-      "query": "仓库整体检查一下，出个质量面板",
-      "expect": "kelin-health",
-      "cues": [
-        "质量面板"
-      ]
-    },
-    {
-      "query": "验证一下这个插件是不是真能用",
-      "expect": "kelin-verify-stack",
-      "cues": [
-        "无头 ZCode 会话"
       ]
     },
     {

@@ -1,10 +1,12 @@
 ---
 name: kelin-reflect
-description: 任务结束后复盘：哪些判断错了、哪些做法值得重复，把稳定的结论写进对应的地方（AGENTS.md、项目文档、记忆），而不是写一堆没人看的总结。用户说“复盘一下”“总结下经验”“下次别再犯”时使用。
+description: 任务结束后复盘与长任务决策日志：沉淀稳定结论到对应文档/规则/记忆，必要时追加可核查的 TSV 决策记录并校验。用户说“复盘一下”“总结下经验”“记一下这个决定”“决策日志”时使用。
 disable-model-invocation: true
 ---
 
 # 复盘
+
+> 命令里的 `$SKILL_DIR` 指本 Skill 所在目录的绝对路径，执行前先替换成实际路径。
 
 复盘的产出不是“总结”，是**下一次行为的改变**。
 
@@ -56,6 +58,15 @@ disable-model-invocation: true
 
 ## 没有沉淀的
 - 只在本次有效的：……
+```
+
+## 长任务决策日志（可选）
+
+仅在多方案取舍、接受已知风险、方向转向或对外承诺时记录决策；日常小选择不记。日志只追加不改旧行（脚本自动转义 `= + - @` 开头防公式注入），`证据` 必须是可回查指针（commit、PR、`文件:行`、`bench.json`）：
+
+```sh
+node "$SKILL_DIR"/scripts/log.mjs decisions.tsv 阶段 决策 为什么 证据 结果
+node "$SKILL_DIR"/scripts/decision-check.mjs decisions.tsv
 ```
 
 ## 反模式

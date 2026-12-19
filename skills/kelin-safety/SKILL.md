@@ -79,7 +79,7 @@ printf '%s\n' '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{
 ## 验证
 
 ```sh
-node --test skills/kelin-verify-stack/tests/safety.test.mjs
+node --test tests/safety.test.mjs
 ```
 
 本 skill 有脚本和单元测试，没有 live recipe。

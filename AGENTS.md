@@ -2,11 +2,11 @@
 
 ## 怎么跑
 
-- 单元测试：`node --test $(find skills -name "*.test.mjs" | sort | tr "\n" " ")`（CI 同款全量）
-- 结构检查：`node skills/kelin-verify-stack/scripts/offline-check.mjs`
-- 全量验证：`node skills/kelin-verify-stack/scripts/verify-stack.mjs run --all --output /tmp/ks-verify`
+- 单元测试：`node --test $(find tests skills -name "*.test.mjs" | sort | tr "\n" " ")`（CI 同款全量）
+- 结构检查：`node dev/verify-stack/scripts/offline-check.mjs`
+- 全量验证：`node dev/verify-stack/scripts/verify-stack.mjs run --all --output /tmp/ks-verify`
 - Antigravity 插件校验：`agy plugin validate .`（安装后的 `~/.gemini/config/plugins/kelin-stack` 须过 `--strict`）
-- Hermes 插件校验：`node skills/kelin-verify-stack/scripts/verify-stack.mjs smoke --host hermes`（安装后跑 `hermes plugins doctor kelin-stack --ci`）
+- Hermes 插件校验：`node dev/verify-stack/scripts/verify-stack.mjs smoke --host hermes`（安装后跑 `hermes plugins doctor kelin-stack --ci`）
 
 ## 硬约束
 
@@ -17,7 +17,7 @@
 - 版本号同时改 `.zcode-plugin/plugin.json`、`.claude-plugin/plugin.json`、`.antigravity-plugin/plugin.json`、`.codebuddy-plugin/plugin.json`、`.codebuddy-plugin/marketplace.json` 和 `.hermes-plugin/plugin.yaml`，六处必须一致。
 - 报告和门禁字段只允许可打印 ASCII、不超过 160 字符、不含反引号和尖括号。
 - 同一事实只在一个地方写；改完文档跑 `node skills/kelin-neat/scripts/neat-check.mjs neat.json`。
-- `docs/skills.md` 和 `agents-digest/kelin-AGENTS.md` 是生成文件，勿手改；跑 `gen-docs.mjs` 更新，CI 查 drift。
+- `docs/skills.md` 和 `agents-digest/kelin-AGENTS.md` 是生成文件，勿手改；跑 `node dev/docs/gen-docs.mjs` 更新，CI 查 drift 与 5 项文档守门。
 
 ## 完成标准
 
@@ -35,4 +35,4 @@
 
 - [README](README.md)
 - [NOTICE](NOTICE)
-- [验证器说明](skills/kelin-verify-stack/SKILL.md)
+- [验证器说明](dev/verify-stack/README.md)

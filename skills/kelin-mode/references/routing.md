@@ -8,13 +8,13 @@ SessionStart 会把这份路由注入会话。用户不需要点名 skill；按�
 | --- | --- | --- |
 | intake | `kelin-agents`（AGENTS.md 缺失/超长，含去散文/no-prose 规则转检查清理）、`kelin-mode init` | 高风险/动数据先停 |
 | map | `kelin-map`；小改只写 `scope.md` | 单文件小修跳过 |
-| design | `kelin-goal`、`kelin-plan`；产品类加 `kelin-product`；跨模块时 `kelin-plan` 的设计草图（双候选）、`kelin-blast-radius`；有性能目标加 `kelin-benchmark` 预算 | 每份计划按 `kelin-delegate` 的 `plan-review` 独立复审，非阻塞建议放行 |
-| build | `kelin-tdd`；修 bug 加 `kelin-guard`；高风险改动先 `kelin-safety` 冻结范围；正确性存疑加 `kelin-correctness` | 不并行跑构建和测试 |
-| verify | `kelin-verify`；项目有 `.agents/skills/verify-*`（或宿主目录 `verify-*`）时优先 `kelin-verify-app` 生成的本地 skill；有性能数字加 `kelin-benchmark`；`light` 在 `verify → done` 自动跑 `preflight.mjs --strict-gates --no-review` | 任何一条失败回 build（`kelin-health` 仅限 `kelin-stack` 本仓自检） |
+| design | `kelin-plan`（目标契约、影响面、跨模块双候选设计草图）；产品类加 `kelin-product`；有性能目标加 `kelin-benchmark` 预算 | 每份计划按 `kelin-delegate` 的 `plan-review` 独立复审，非阻塞建议放行 |
+| build | `kelin-correctness`（红-绿-重构、边界矩阵与根因定位）；修 bug 加 `kelin-guard`；高风险改动先 `kelin-safety` 冻结范围 | 不并行跑构建和测试 |
+| verify | `kelin-verify`；项目有 `.agents/skills/verify-*`（或宿主目录 `verify-*`）时优先 `kelin-verify-app` 生成的本地 skill；有性能数字加 `kelin-benchmark`；`light` 在 `verify → done` 自动跑 `preflight.mjs --strict-gates --no-review` | 任何一条失败回 build（`dev/health.mjs` 仅限 `kelin-stack` 本仓自检） |
 | review | `kelin-review`（门禁扫描 + 对抗审查）；必要时按 `roles/reviewer.md` 起独立只读子代理；审完 `review-check --write` | P0/P1 清零才前进 |
 | refine | `kelin-refine`（含注释审查）；文档对齐用 `kelin-neat`，规则文档去散文/no-prose 转检查用 `kelin-agents` | diff <20 行可跳过 |
 | ship | `kelin-brief` 写交付摘要；`kelin-ship` 跑 preflight（强制评审 CURRENT）；`kelin-watch` 盯 CI | 部署必须等人点头 |
-| reflect | `kelin-reflect`；关键决定补 `kelin-decision-log` | 没有新结论就直说 |
+| reflect | `kelin-reflect`（含长任务可选决策日志 `log.mjs` / `decision-check.mjs`） | 没有新结论就直说 |
 
 ## 自动激活规则
 
@@ -28,13 +28,13 @@ SessionStart 会把这份路由注入会话。用户不需要点名 skill；按�
 
 ## plan / refine / verify 决策规则
 
-- **何时 plan 与 `light` 边界**：跨文件/多文件、跨模块、动数据/权限/审批/鉴权/迁移/对外接口或命中 `isHighRiskPath` 时一律升档 `feature`/`fix`（先 `kelin-plan` + 独立复审，产品类先 `kelin-product`）。仅单文件低风险小改走 4 阶段 `light`（`intake → build → verify → done`，免 `goal.md`/`plan.md`/`plan-gate.json`，`verify → done` 自动执行 `preflight.mjs --strict-gates --no-review`）；若实施中扩到多文件/高危路径或工作区已存在 `.kelin/plan.md`，门禁自动拦截并要求升档 `feature` 或补齐独立复审。
+- **何时 plan 与 `light` 边界**：跨文件/多文件、跨模块、动数据/权限/审批/鉴权/迁移/对外接口或命中 `isHighRiskPath` 时一律升档 `feature`/`fix`（先 `kelin-plan` + 独立复审，产品类先 `kelin-product`）。仅单文件低风险小改走 4 阶段 `light`（`intake → build → verify → done`，免 `plan.md`/`plan-gate.json`，`verify → done` 自动执行 `preflight.mjs --strict-gates --no-review`）；若实施中扩到多文件/高危路径或工作区已存在 `.kelin/plan.md`，门禁自动拦截并要求升档 `feature` 或补齐独立复审。
 - **何时 refine**：`verify` 过后 diff > 100 行，或新增了抽象/依赖/死代码；紧急修复/纯配置/<20 行跳过。
 - **verify 三档**：快速（文案/单文件：1 条命令或截图）、标准（`acceptance.json` + 边界矩阵）、严格（钱/权限/迁移/对外接口：标准 + 差分/变异）。
 - **verify 覆盖改动路径**：verify 阶段固定跑 `node "$SKILL_DIR"/../kelin-map/scripts/map-check.mjs feature-map.json --changed-from <base> --verify .kelin/verify.json --write`，退出非 0（unmapped、`missing` 非空或显式 `--verify` 文件缺失）不得 advance；`--write` 把命中的 feature 清单落到 `.kelin/changed-features.json`，`mode.mjs advance` 存在该文件时逐项复核 verify.json 的**非 skipped** `checks[].feature` 声明，缺任何一项拒绝推进并报出缺失 feature（没有该文件时行为不变）。无法覆盖的 feature 在 verify.json 对应检查上写 `skipReason` 申报（此时验收判 INCONCLUSIVE，不算通过）；`matched` 里的 verify 是核验要求原文，不是命令。
 - **verify 失败回退**：verify 阶段失败即用 `mode.mjs rewind --reason "<失败断言>"` 回 build，不允许失败后直接进 review；
 - 修完重跑**同一批断言**，不许只跑新增或改过的检查项；
-- 同一根因连续两轮仍失败，才启用 `kelin-loop` 的预算契约，不许无上限重试。
+- 同一根因连续两轮仍失败，启用 `kelin-benchmark` 的停止谓词并质疑前提，不许无上限重试。
 - **老仓库模式（`legacy`）**：先跑 `kelin-legacy` 建基线、功能地图、热点与特征测试，再按切片推进，**一次只动一个缝**，禁大爆炸重写与顺手升依赖。
 
 ## 何时拆子代理与资源约束
@@ -43,3 +43,18 @@ SessionStart 会把这份路由注入会话。用户不需要点名 skill；按�
 - 工程/编码任务最多 2 个子代理（1 写 1 读），`budget.mjs` 说 1 就只用 1；纯只读轻量搜索（`kelin-deepsearch`）单独按 `maxSearchAgents` 放宽至最多 8 个（单浏览器红线不变）；均不允许嵌套子代理。
 - 不并行跑构建和测试；不在同一时刻开浏览器自动化和构建。
 - 子代理默认开全新独立实例、只接单块窄任务：通用执行按 [roles/worker.md](../roles/worker.md) 派工（独立评审/验证按 [roles/reviewer.md](../roles/reviewer.md) / [roles/verifier.md](../roles/verifier.md)），先读任务范围与 `kelin-principles`。
+
+## 旧技能名重定向表（v0.33.0）
+
+| 旧技能名 | 新归属入口 |
+| --- | --- |
+| `kelin-goal` | `kelin-plan`（目标与验收收口） |
+| `kelin-blast-radius` | `kelin-plan`（`references/blast-radius.md`） |
+| `kelin-tdd` | `kelin-correctness`（红-绿-重构与测试控频） |
+| `kelin-test-audit` | `kelin-correctness`（`scripts/test-audit.mjs`） |
+| `kelin-loop` | `kelin-benchmark`（迭代停止谓词） |
+| `kelin-decision-log` | `kelin-reflect`（`scripts/log.mjs`、`scripts/decision-check.mjs`） |
+| `kelin-verify-stack` | `dev/verify-stack/`（仓内维护工具） |
+| `kelin-health` | `dev/health.mjs`（仓内自检脚本） |
+| `kelin-docs` | `dev/docs/`（仓内文档生成与守门） |
+| `kelin-evals` | `dev/evals/`（仓内技能体检与盲测协议） |

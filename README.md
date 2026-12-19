@@ -181,10 +181,10 @@ node "$DELEGATE" result --workspace "$PROJECT" --job "$JOB"
 在干净的 kelin-stack 源码仓库运行。默认只读，对比已安装的说明、脚本和插件文件。跨设备检查需要各台设备有相同的源码提交。
 
 ```sh
-node skills/kelin-verify-stack/scripts/installations.mjs
+node dev/verify-stack/scripts/installations.mjs
 ```
 
-出现 `drift` 时先看哪个文件不同。指定目标、核对提交号并获得授权后，才对受管插件备份、同步和复查。市场插件通过各自的市场更新。磁盘上的新版本可能要到新会话才生效。[查看同步命令和限制](./skills/kelin-verify-stack/SKILL.md)
+出现 `drift` 时先看哪个文件不同。指定目标、核对提交号并获得授权后，才对受管插件备份、同步和复查。市场插件通过各自的市场更新。磁盘上的新版本可能要到新会话才生效。[查看同步命令和限制](./dev/verify-stack/README.md)
 
 ## 深入了解
 
@@ -195,11 +195,11 @@ node skills/kelin-verify-stack/scripts/installations.mjs
 
 | 阶段 | 命令列表 | 各自负责什么 |
 | --- | --- | --- |
-| **想清楚（11）** | `kelin-mode`、`kelin-goal`、`kelin-product`、`kelin-grill`、`kelin-plan`、`kelin-deepsearch`、`kelin-blast-radius`、`kelin-map`、`kelin-legacy`、`kelin-multirepo`、`kelin-ci` | 自动编排与路由、先写目标契约与 PRD 底线、用设计树逐层拷问需求（`grill`）、跨模块设计草图与门禁、分轨多角度深度调研、改动影响面、路径到功能映射、老仓切片改造与多仓契约、一键接进 CI 与 pre-commit |
-| **做扎实（8）** | `kelin-tdd`、`kelin-correctness`、`kelin-verify`、`kelin-loop`、`kelin-refine`、`kelin-guard`、`kelin-safety`、`kelin-test-audit` | 先红后绿 TDD、行为与边界矩阵证明、跑命令出带指纹回执、有上限的自动迭代、按必要性删多余代码、bug 变防再犯检查与棘轮、高危操作拦截、清理假通过和快照水测试 |
-| **交出去（10）** | `kelin-review`、`kelin-delegate`、`kelin-audit`、`kelin-ui`、`kelin-unslop`、`kelin-brief`、`kelin-ship`、`kelin-release`、`kelin-watch`、`kelin-decision-log` | 带指纹分级自审、跨 CLI 只读/实现委托、全仓只读体检与覆盖声明、前端设计规范与渲染界面审查、文字去 AI 味、人话状态简报、分支交付预检、发版计划与闸门、CI 失败分类盯梢、关键决策日志 |
-| **接得住（6）** | `kelin-recall`、`kelin-branches`、`kelin-agents`、`kelin-neat`、`kelin-reflect`、`kelin-principles` | 从仓库状态重建现场、分支清理看板（只报不删）、`AGENTS.md` 预算体检、全仓文档口径对齐、事后复盘沉淀、十条操作底线与六条工程原则 |
-| **验证自己（6）** | `kelin-evals`、`kelin-docs`、`kelin-verify-stack`、`kelin-verify-app`、`kelin-benchmark`、`kelin-health` | skill 触发与结构 eval、生成索引与漂移检查、开真实无头会话验插件、生成项目本地 `verify-*` 验收手册、5 轮性能取证、一键跑完 7 项离线健康检查 |
+| **想清楚（9）** | `kelin-mode`、`kelin-product`、`kelin-grill`、`kelin-plan`、`kelin-deepsearch`、`kelin-map`、`kelin-legacy`、`kelin-multirepo`、`kelin-ci` | 自动编排与九条剧本路由、PRD 底线、用设计树逐层拷问需求（`grill`）、目标验收与影响面计划门禁、分轨多角度深度调研、路径到功能映射、老仓切片改造与多仓契约、一键接进 CI 与 pre-commit |
+| **做扎实（5）** | `kelin-correctness`、`kelin-verify`、`kelin-refine`、`kelin-guard`、`kelin-safety` | 红-绿-重构 TDD 与行为边界矩阵+水测试体检、实跑验收出带指纹回执、按必要性删多余代码、bug 变防再犯检查与棘轮、高危操作拦截与编辑冻结 |
+| **交出去（9）** | `kelin-review`、`kelin-delegate`、`kelin-audit`、`kelin-ui`、`kelin-unslop`、`kelin-brief`、`kelin-ship`、`kelin-release`、`kelin-watch` | 带指纹分级自审、跨 CLI 只读/实现委托、全仓只读体检与覆盖声明、前端设计规范与渲染界面审查、文字去 AI 味、人话状态简报、分支交付预检、发版计划与闸门、CI 失败分类盯梢 |
+| **接得住（6）** | `kelin-recall`、`kelin-branches`、`kelin-agents`、`kelin-neat`、`kelin-reflect`、`kelin-principles` | 从仓库状态重建现场、分支清理看板（只报不删）、`AGENTS.md` 预算体检、全仓文档口径对齐、事后复盘与长任务决策日志、十条操作底线与六条工程原则 |
+| **验证自己（2）** | `kelin-verify-app`、`kelin-benchmark` | 生成项目本地 `verify-*` 验收手册、5 轮性能取证与有上限迭代停止谓词（本仓自测与文档守门脚本位于 `dev/` 与 `tests/`） |
 
 </details>
 
@@ -209,16 +209,17 @@ node skills/kelin-verify-stack/scripts/installations.mjs
 在源码根目录执行。以下检查不需要调用外部模型。
 
 ```sh
-node --test $(find skills -name '*.test.mjs' | sort | tr '\n' ' ')
-node skills/kelin-verify-stack/scripts/offline-check.mjs
-node skills/kelin-docs/scripts/gen-docs.mjs --check
-node skills/kelin-docs/scripts/doc-coverage.mjs --root . --check
+node --test $(find tests skills -name '*.test.mjs' | sort | tr '\n' ' ')
+node dev/health.mjs --root .
+node dev/verify-stack/scripts/offline-check.mjs
+node dev/docs/gen-docs.mjs --check
+node dev/docs/doc-coverage.mjs --root . --check
 ```
 
 完整静态验证还需要可用的 ZCode CLI。只有显式选择 `--live` 才运行外部模型验证，会消耗额度。
 
 ```sh
-node skills/kelin-verify-stack/scripts/verify-stack.mjs run --all --output /tmp/kelin-check-$$
+node dev/verify-stack/scripts/verify-stack.mjs run --all --output /tmp/kelin-check-$$
 ```
 
 </details>

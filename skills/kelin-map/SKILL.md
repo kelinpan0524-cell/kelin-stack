@@ -50,7 +50,7 @@ disable-model-invocation: true
 1. 列出目录和入口，先按功能分组，不要按文件罗列；
 2. 每组写一条 `verify`，写不出就说明这组还没法验证；
 3. 跑校验，把未覆盖和归属不清的清零；
-4. 项目地图与 `kelin-verify-stack` 自检用的 `features/registry.json` 是两套入口：前者验你的项目，后者验插件自己，结构相似但不通用；改动路径的消费用下面的 `--changed-from`。
+4. 项目地图与插件自检用的 `dev/verify-stack/features/registry.json` 是两套入口：前者验你的项目，后者验插件自己，结构相似但不通用；改动路径的消费用下面的 `--changed-from`。
 
 ## 校验
 

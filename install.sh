@@ -309,7 +309,7 @@ PY
   echo "宿主: ${HOST}  范围: ${SCOPE}（原生插件模式）"
   echo "目标目录: ${DEST}"
   echo "包含组件: manifest(.antigravity-plugin) + ${SKILL_COUNT} skills + rules/AGENTS.md + hooks.json + assets + docs"
-  echo "排除项: .git、.kelin、.github、evals、agents、skills/*/tests、hooks/hooks.json（ZCode 专用）"
+  echo "排除项: .git、.kelin、.github、dev、tests、evals、agents、skills/*/tests、hooks/hooks.json（ZCode 专用）"
   if [[ -f "$HOME/.gemini/antigravity-cli/skills/$MANIFEST_NAME" ]]; then
     echo "提示：检测到旧版用户级目录 ${HOME}/.gemini/antigravity-cli/skills 仍有安装清单，可用 ./install.sh --host antigravity --scope user --clean-legacy 单独清理，不影响新装原生插件。"
   fi
@@ -337,7 +337,7 @@ PY
     if [[ -d "$d" ]]; then
       skill_name="$(basename "$d")"
       cp -R "${d%/}" "$STAGE/skills/$skill_name"
-      rm -rf "$STAGE/skills/$skill_name/tests"
+      rm -rf "$STAGE/skills/$skill_name/tests" "$STAGE/skills/$skill_name/__pycache__"
     fi
   done
 
@@ -474,15 +474,14 @@ src = pathlib.Path(sys.argv[1]).resolve()
 wanted = [item.strip() for item in sys.argv[2].split(",") if item.strip()]
 valid_slug = re.compile(r"^kelin-[a-z0-9-]+$")
 deps = {
-    "kelin-mode": ["kelin-agents", "kelin-audit", "kelin-ci", "kelin-goal", "kelin-map", "kelin-plan", "kelin-review", "kelin-ship", "kelin-verify", "kelin-verify-app", "kelin-verify-stack"],
-    "kelin-goal": ["kelin-plan"],
+    "kelin-mode": ["kelin-agents", "kelin-audit", "kelin-ci", "kelin-map", "kelin-plan", "kelin-review", "kelin-ship", "kelin-verify", "kelin-verify-app"],
     "kelin-plan": ["kelin-delegate"],
     "kelin-delegate": ["kelin-plan"],
-    "kelin-verify": ["kelin-review", "kelin-verify-stack"],
-    "kelin-review": ["kelin-mode", "kelin-verify-stack"],
-    "kelin-ship": ["kelin-review", "kelin-verify-stack"],
-    "kelin-release": ["kelin-review", "kelin-verify-stack"],
-    "kelin-verify-stack": ["kelin-plan", "kelin-docs"],
+    "kelin-verify": ["kelin-review"],
+    "kelin-review": ["kelin-mode"],
+    "kelin-ship": ["kelin-review"],
+    "kelin-release": ["kelin-review"],
+    "kelin-correctness": ["kelin-review"],
     "kelin-ci": ["kelin-agents", "kelin-map", "kelin-verify", "kelin-review", "kelin-guard"],
 }
 seen = []
@@ -517,17 +516,72 @@ echo "方式: $([[ $LINK -eq 1 ]] && echo symlink || echo copy)"
 if [[ "$HOST" == "codex" ]]; then
   echo "排除项: hooks/hooks.json（ZCode 专用钩子不写入 Codex 目录）"
 fi
-[[ $DRY -eq 1 ]] && { echo "(dry-run，未写入)"; exit 0; }
-
 if [[ -L "$DEST/$MANIFEST_NAME" ]]; then
   echo "拒绝写入符号链接安装清单: ${DEST}/${MANIFEST_NAME}" >&2
   exit 1
 fi
-mkdir -p "$DEST"
-OWNED=""
-if [[ -f "$DEST/$MANIFEST_NAME" ]]; then
-  OWNED=$(python3 -c "import json,sys;print('\n'.join(json.load(open(sys.argv[1])).get('entries',[])))" "$DEST/$MANIFEST_NAME")
+if [[ -e "$DEST/$MANIFEST_NAME" && ! -f "$DEST/$MANIFEST_NAME" ]]; then
+  echo "拒绝操作非文件安装清单: ${DEST}/${MANIFEST_NAME}" >&2
+  exit 1
 fi
+
+OWNED=""
+RETIRED_LIST=()
+UNMANAGED_LIST=()
+if [[ -f "$DEST/$MANIFEST_NAME" ]]; then
+  OWNED=$(python3 - "$DEST/$MANIFEST_NAME" <<'PY' || exit 1
+import json, pathlib, sys
+mf = pathlib.Path(sys.argv[1])
+data = json.loads(mf.read_text(encoding="utf-8"))
+if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
+    sys.exit(f"invalid manifest schema: {mf}")
+print("\n".join(str(e) for e in data["entries"] if isinstance(e, str)))
+PY
+  ) || exit 1
+fi
+
+if [[ -z "$SUBSET" && -d "$DEST" ]]; then
+  UPGRADE_PLAN=$(python3 - "$DEST" "$MANIFEST_NAME" ${SELECTED[@]+"${SELECTED[@]}"} <<'PY'
+import json, pathlib, re, sys
+dest = pathlib.Path(sys.argv[1])
+mf = dest / sys.argv[2]
+selected = set(sys.argv[3:])
+slug = re.compile(r"^kelin-[a-z0-9-]+$")
+owned = []
+if mf.is_file() and not mf.is_symlink():
+    data = json.loads(mf.read_text(encoding="utf-8"))
+    if isinstance(data, dict) and isinstance(data.get("entries"), list):
+        owned = [e for e in data["entries"] if isinstance(e, str) and slug.fullmatch(e)]
+owned_set = set(owned)
+retired = sorted(e for e in owned_set if e not in selected)
+unmanaged = sorted(
+    p.name for p in dest.iterdir()
+    if slug.fullmatch(p.name) and p.name not in selected and p.name not in owned_set
+)
+print("RETIRED:" + " ".join(retired))
+print("UNMANAGED:" + " ".join(unmanaged))
+PY
+  )
+  while IFS= read -r line; do
+    if [[ "$line" == RETIRED:* ]]; then
+      val="${line#RETIRED:}"
+      [[ -n "$val" ]] && read -ra RETIRED_LIST <<< "$val"
+    elif [[ "$line" == UNMANAGED:* ]]; then
+      val="${line#UNMANAGED:}"
+      [[ -n "$val" ]] && read -ra UNMANAGED_LIST <<< "$val"
+    fi
+  done <<< "$UPGRADE_PLAN"
+  if [[ ${#RETIRED_LIST[@]} -gt 0 ]]; then
+    echo "将清理已退役的受管 skill 目录 (${#RETIRED_LIST[@]}): ${RETIRED_LIST[*]}"
+  fi
+  if [[ ${#UNMANAGED_LIST[@]} -gt 0 ]]; then
+    echo "告警：检测到未在安装清单内的旧 kelin-* 目录（保留不删，请人工核对）: ${UNMANAGED_LIST[*]}" >&2
+  fi
+fi
+
+[[ $DRY -eq 1 ]] && { echo "(dry-run，未写入)"; exit 0; }
+
+mkdir -p "$DEST"
 INSTALLED=()
 for name in "${SELECTED[@]}"; do
   if [[ ! "$name" =~ ^kelin-[a-z0-9-]+$ ]]; then
@@ -540,20 +594,58 @@ for name in "${SELECTED[@]}"; do
     continue
   fi
   rm -rf "$dst"
-  if [[ $LINK -eq 1 ]]; then ln -s "$SRC/$name" "$dst"; else cp -R "$SRC/$name" "$dst"; fi
+  if [[ $LINK -eq 1 ]]; then
+    ln -s "$SRC/$name" "$dst"
+  else
+    cp -R "$SRC/$name" "$dst"
+    rm -rf "$dst/tests" "$dst/__pycache__"
+  fi
   INSTALLED+=("$name")
 done
 
-python3 - "$DEST/$MANIFEST_NAME" ${INSTALLED[@]+"${INSTALLED[@]}"} <<'PY'
+if [[ -z "$SUBSET" && ${#RETIRED_LIST[@]} -gt 0 ]]; then
+  python3 - "$DEST" ${RETIRED_LIST[@]+"${RETIRED_LIST[@]}"} <<'PY' || exit 1
+import os, pathlib, re, shutil, sys
+base = pathlib.Path(sys.argv[1]).resolve()
+slug = re.compile(r"^kelin-[a-z0-9-]+$")
+for name in sys.argv[2:]:
+    if not slug.fullmatch(name):
+        print("skip suspicious retired entry:", name)
+        continue
+    p = base / name
+    if p.is_symlink():
+        p.unlink()
+        print("removed retired symlink", name)
+        continue
+    if p.exists():
+        resolved = p.resolve()
+        if resolved.parent != base:
+            print("skip outside retired entry:", name)
+            continue
+        shutil.rmtree(resolved) if resolved.is_dir() else os.remove(resolved)
+        print("removed retired", name)
+PY
+fi
+
+FULL_INSTALL=0
+[[ -z "$SUBSET" ]] && FULL_INSTALL=1
+python3 - "$DEST/$MANIFEST_NAME" "$FULL_INSTALL" "${RETIRED_LIST[*]:-}" ${INSTALLED[@]+"${INSTALLED[@]}"} <<'PY'
 import datetime, json, os, pathlib, sys, tempfile
 mf = pathlib.Path(sys.argv[1])
+full_install = sys.argv[2] == "1"
+retired = set(sys.argv[3].split()) if sys.argv[3] else set()
+installed = sys.argv[4:]
 if mf.is_symlink():
     sys.exit(f"refuse symlink manifest: {mf}")
-m = {"installed_at": datetime.date.today().isoformat(), "entries": sys.argv[2:]}
+m = {"installed_at": datetime.date.today().isoformat(), "entries": installed}
 if mf.exists():
     old = json.load(open(mf))
-    merged = list(dict.fromkeys(old.get("entries", []) + m["entries"]))
-    m["entries"] = merged
+    old_entries = old.get("entries", [])
+    if full_install:
+        kept_old = [e for e in old_entries if e not in retired]
+        m["entries"] = list(dict.fromkeys(kept_old + installed))
+    else:
+        m["entries"] = list(dict.fromkeys(old_entries + installed))
 fd, tmp_name = tempfile.mkstemp(prefix=".kelin-manifest-", dir=str(mf.parent))
 try:
     with os.fdopen(fd, "w", encoding="utf-8") as handle:

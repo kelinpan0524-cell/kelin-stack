@@ -48,9 +48,10 @@ disable-model-invocation: true
 
 ```sh
 node "$SKILL_DIR"/scripts/neat-check.mjs neat.json
+node "$SKILL_DIR"/scripts/neat-check.mjs --root . --agent-prose
 ```
 
-没有配置时默认扫 `README.md`、`AGENTS.md`、`docs/**/*.md`。脚本会列出：断链、同标签端口冲突、版本漂移、跨文档重复段落、旧计划残留。
+没有配置时默认扫 `README.md`、`AGENTS.md`、`docs/**/*.md`。脚本常驻输出 `docBytes` 与 `totalBytes` 用于字节盘点，并列出：断链、同标签端口冲突、版本漂移、跨文档重复段落、旧计划残留；加 `--agent-prose` 将 AI 规则与技能正文并入独立的字节盘点集合，与 `docs` 断链检查解耦。
 
 ### 2. 抽取事实
 

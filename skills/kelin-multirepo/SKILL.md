@@ -103,7 +103,7 @@ API/事件把这些变成显式契约：provider 拥有数据，consumer 只能�
 
 - `kelin-map`：单仓内部的功能地图；这里是仓库之间的地图；
 - `kelin-legacy`：单仓改造方法；多仓先做本 skill 的地图；
-- `kelin-blast-radius`：改一个仓时，用它算跨仓影响面；
+- `kelin-plan`（影响面清单）：改一个仓时，用它算跨仓影响面；
 - `kelin-audit`：多仓审计先看 `repo-check` 的冲突。
 
 ## 反模式

@@ -54,7 +54,7 @@ disable-model-invocation: true
 | --- | --- |
 | 先把问题问干净，再谈怎么做 | 本 skill，在 `kelin-plan` 前面 |
 | 需求没说清、环境没摸清 | `kelin-product`；grill 比它狠——不帮你想，只逼你想 |
-| 想清楚了要落成可判定的契约 | `kelin-goal` |
+| 想清楚了要落成可判定的目标与计划 | `kelin-plan` |
 | 跨模块要出设计草图，草图里有开放决策 | `kelin-plan` 出设计草图，再用本 skill 逐个问掉 |
 | 已经成形、只要挑毛病 | `kelin-review`，不是本 skill |
 
@@ -71,5 +71,5 @@ disable-model-invocation: true
 | 下一步 | 去哪 |
 | --- | --- |
 | 前沿问空 | `kelin-plan` 出方案与拆解 |
-| 结论要成契约 | `kelin-goal` |
+| 结论要成目标与计划 | `kelin-plan` |
 | 想完要复盘这次哪里想岔了 | `kelin-reflect` |

@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { extractComments, stripSource } from '../../kelin-verify-stack/scripts/source-text.mjs';
+import { extractComments, stripSource } from './source-text.mjs';
 
 const args = process.argv.slice(2);
 const option = (name, fallback = '') => {
@@ -122,7 +122,13 @@ const isOwnGate = (file) =>
   /(^|\/)(guards\.json|verify\.json|kelin-policy\.json|feature-map\.json|ratchet\.json)$/.test(file) ||
   /^skills\/[^/]+\/scripts\/.*-check\.mjs$/.test(file) ||
   /^skills\/kelin-review\/scripts\/gate-scan\.mjs$/.test(file) ||
-  /^skills\/kelin-ship\/scripts\/preflight\.mjs$/.test(file);
+  /^skills\/kelin-ship\/scripts\/preflight\.mjs$/.test(file) ||
+  /^dev\/health\.mjs$/.test(file) ||
+  /^dev\/(?:verify-stack|docs|evals)\/scripts\/[^/]+\.mjs$/.test(file) ||
+  /^dev\/docs\/[^/]+\.mjs$/.test(file) ||
+  /^skills\/kelin-mode\/scripts\/mode(?:-[a-z0-9-]+)?\.mjs$/.test(file) ||
+  /^skills\/kelin-safety\/scripts\/(?:check-command|shell-parse)\.mjs$/.test(file) ||
+  /^skills\/kelin-release\/scripts\/(?:release|receipt-verify)\.mjs$/.test(file);
 const isGatePath = (file) => isTest(file) || isCI(file) || isSnapshot(file) || isConfig(file) || isOwnGate(file);
 const isCodeFile = (file) => /\.(?:[cm]?[jt]sx?|py|go)$/.test(file);
 

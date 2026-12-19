@@ -1,5 +1,14 @@
 # Changelog
 
+# 0.33.0（2026-12-19）
+
+完成 P1 架构瘦身与结构门禁加固：技能目录由 41 精简至 **31（4 核心入口 + 27 静音专职）**、4 个仓库自维元技能迁入 `dev/`、24 个核心单测迁入根 `tests/`、全部长运行脚本拆分至 ≤500 行、补齐升级清理与 5 项零 LLM 文档防漂移守门（零破坏 `hermes-kelin-lead` 跨仓契约）：
+
+- **4 元技能迁 `dev/` 与 6 组重叠技能合并（41 → 31）**：将 `kelin-verify-stack`、`kelin-health`、`kelin-docs`、`kelin-evals` 迁至 `dev/{verify-stack,health.mjs,docs,evals}`，24 个核心测试迁至根 `tests/`；合并 `kelin-goal` + `kelin-blast-radius` → `kelin-plan`（移除 `design` 阶段 `goal.md` 强卡，保留旧仓归档兼容）、`kelin-tdd` + `kelin-test-audit` → `kelin-correctness`（`test-audit.mjs` 复导 `skills/kelin-review/scripts/source-text.mjs`）、`kelin-loop` 停止谓词折入 `kelin-benchmark`、`kelin-decision-log` 折入 `kelin-reflect`（含独立无 ZCode 公式注入回归测试）；`routing.md` 附旧名→新名重定向表，`evals/trigger-evals.json` 更新为 33 正样本覆盖 31/31 技能 + 10 负样本，`recipes.json` 保留 16 条活跃配方。
+- **核心长脚本模块化拆分与门禁保护零降级**：全仓非测试 `.mjs` 均 ≤600 行，拆出 `mode-{state,route,setup}.mjs`、`shell-parse.mjs`、`review-policy.mjs`、`verify-{smoke,publish}.mjs`、`catalog-tools.mjs` 均 ≤480 行并完整重导 25 个既有 ESM 符号；保留 `kelin-delegate` `config --set-role` 向后兼容写入并抽离 `references/agy-jobs.md`；同步扩展 `gate-scan.mjs`（`isOwnGate`）、`workflow.mjs`、`merge-lane.mjs` 覆盖 `dev/` 与全部拆分门禁脚本，`guard-check.mjs` 支持 `find tests skills` 多目录扫描；`kelin-product` 冲突 UI 细则归位至 `kelin-ui/references/design-craft.md`。
+- **运行态发布强校验、安装升级清理与 Hermes 根锁定**：新增单源 `skills/kelin-release/scripts/receipt-verify.mjs` 随全部宿主插件与 `--subset kelin-release` 分发，`release.mjs` 直导且缺失 fail-closed，移除静默 `hashTree: null` 降级并严格校验 `.kelin/ci/` 与 `expectedCases`；`install.sh` 复制模式剔除 `tests/` 与 `__pycache__`，全量升级安全清理受管退役目录并对未受管 `kelin-*` 目录仅告警保留；`installations.mjs` 将残留退役目录判为 `drift`；Hermes `kelin_gate(action="health")` 锁定非软链 `stack_root/dev/health.mjs` 且 `root.resolve() == stack_root.resolve()`，安装态或普通业务仓一律返回 `STACK_ONLY`。
+- **5 项零 LLM 文档防漂移守门、`eval-protocol.md` 与 `neat-check --agent-prose`**：新建 `dev/docs/doc-guards.mjs` 并接入 `dev/docs/gen-docs.mjs --check`（技能/分组/配方/剧本计数对账、双语法 `#heading` 锚点、反引号仓内路径白名单与参数分词、`.zcode/cli/`/退役名/过期模型扫描、6 处清单 7 版本值与核心描述/预算校验）；新建 7 章节盲测规程 `dev/evals/eval-protocol.md`；`neat-check.mjs` 新增 `docBytes`/`totalBytes` 与 `--agent-prose`；新增 `tests/gen-docs.test.mjs`。
+
 # 0.32.0（2026-12-19）
 
 大幅压低四宿主开场固定上下文、收口角色卡真源、松绑低风险单文件小修并清零本地高危门禁缺陷（零路径搬迁、零破坏 `hermes-kelin-lead` 跨仓契约）：
