@@ -7,6 +7,7 @@ import test from 'node:test';
 
 const bill = path.resolve(import.meta.dirname, '..', '..', 'kelin-evals', 'scripts', 'skill-bill.mjs');
 const drift = path.resolve(import.meta.dirname, '..', '..', 'kelin-evals', 'scripts', 'drift-check.mjs');
+const skillEval = path.resolve(import.meta.dirname, '..', '..', 'kelin-evals', 'scripts', 'skill-eval.mjs');
 
 const run = (script, args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
 
@@ -72,4 +73,52 @@ test('skill-bill compares a committed branch against origin/main', async () => {
   const payload = JSON.parse(result.stdout);
   assert.equal(payload.base, 'origin/main');
   assert.ok(payload.due.includes('a'));
+});
+
+test('skill-eval validates positive cues, negativeCases schema, and static cue zero-collision', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'kelin-eval-neg-'));
+  await mkdir(path.join(dir, 'skills', 'kelin-demo'), { recursive: true });
+  await mkdir(path.join(dir, 'evals'), { recursive: true });
+  await writeFile(
+    path.join(dir, 'skills', 'kelin-demo', 'SKILL.md'),
+    '---\nname: kelin-demo\ndescription: 用于演示验收断言流程\ndisable-model-invocation: true\n---\n\n# Demo\n',
+  );
+  const triggerPath = path.join(dir, 'evals', 'trigger-evals.json');
+
+  await writeFile(
+    triggerPath,
+    JSON.stringify({
+      cases: [{ query: '帮我跑一下验收断言', expect: 'kelin-demo', cues: ['验收断言'] }],
+      negativeCases: [{ query: 'HTTP 429 是什么意思', expect: null, reason: 'concept only' }],
+    }),
+  );
+  const clean = run(skillEval, ['--root', dir]);
+  assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+  const cleanJson = JSON.parse(clean.stdout);
+  assert.equal(cleanJson.positiveCases, 1);
+  assert.equal(cleanJson.negativeCases, 1);
+  assert.match(cleanJson.note, /does not replace live host trigger verification/i);
+
+  await writeFile(
+    triggerPath,
+    JSON.stringify({
+      cases: [{ query: '帮我跑一下验收断言', expect: 'kelin-demo', cues: ['验收断言'] }],
+      negativeCases: [{ query: '讲一下什么是验收断言概念', expect: null, reason: 'collides' }],
+    }),
+  );
+  const collided = run(skillEval, ['--root', dir]);
+  assert.equal(collided.status, 1);
+  assert.match(collided.stdout, /negative-cue-collision/);
+
+  await writeFile(
+    triggerPath,
+    JSON.stringify({
+      cases: [{ query: '帮我跑一下验收断言', expect: 'kelin-demo', cues: ['验收断言'] }],
+      negativeCases: [{ query: '随便问个问题', expect: 'kelin-demo', reason: '' }],
+    }),
+  );
+  const badSchema = run(skillEval, ['--root', dir]);
+  assert.equal(badSchema.status, 1);
+  assert.match(badSchema.stdout, /negative-expect-not-null/);
+  assert.match(badSchema.stdout, /negative-missing-reason/);
 });

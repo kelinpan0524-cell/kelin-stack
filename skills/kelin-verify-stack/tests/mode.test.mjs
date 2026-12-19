@@ -114,9 +114,12 @@ test('mode walks every phase and enforces real artifact gates', async () => {
   await writeReviewedPlan(root, validStandardPlan);
   assert.equal(run(['advance'], root).code, 0);
 
-  assert.equal(run(['advance'], root).code, 1);
-  await artifact(root, 'build.md', '实现单元 1 并加单测\n');
+  // build no longer requires hollow build.md
   assert.equal(run(['advance'], root).code, 0);
+  const verifyStatus = JSON.parse(run(['status'], root).stdout);
+  assert.equal(verifyStatus.phase, 'verify');
+  assert.ok(!verifyStatus.activeSkills.includes('kelin-health'), 'verify must not recommend kelin-health by default');
+  assert.ok(!verifyStatus.checks.includes('health-check.mjs'), 'verify must not recommend health-check.mjs by default');
 
   await artifact(root, 'verify.json', JSON.stringify({ checks: [{ id: 'c1', cmd: 'true' }] }));
   await artifact(root, 'acceptance.json', '{"ok": true}\n');
@@ -132,19 +135,18 @@ test('mode walks every phase and enforces real artifact gates', async () => {
   assert.equal(run(['advance'], root).code, 0);
   assert.match(run(['status'], root).stdout, /"phase": "refine"/);
 
-  await artifact(root, 'refine.md', '删掉冗余逻辑\n');
-  assert.equal(run(['advance'], root).code, 1, 'refine must rerun acceptance before ship');
+  // refine rejects invalid acceptance, and reuses valid acceptance without requiring refine.md or mtimeMs lock
   await artifact(root, 'acceptance.json', '{"ok": false}\n');
   assert.equal(run(['advance'], root).code, 1, 'refine must reject ok:false acceptance');
   await writeValidAcceptance(root);
-  assert.equal(run(['advance'], root).code, 0);
+  await artifact(root, 'refine.md', '无代码改动笔记（晚于 acceptance.json 写入）\n');
+  assert.equal(run(['advance'], root).code, 0, 'refine must reuse valid acceptance when code is unchanged');
   assert.match(run(['status'], root).stdout, /"phase": "ship"/);
 
-  await artifact(root, 'ship.md', 'PR 已验证并附证据\n');
+  // ship and reflect advance cleanly without requiring hollow ship.md or reflect.md
   assert.equal(run(['advance'], root).code, 0);
   assert.match(run(['status'], root).stdout, /"phase": "reflect"/);
 
-  await artifact(root, 'reflect.md', '沉淀护栏并收尾\n');
   assert.equal(run(['advance'], root).code, 0);
   assert.match(run(['status'], root).stdout, /"phase": "done"/);
   assert.equal(run(['advance'], root).code, 1);
@@ -172,7 +174,7 @@ test('legacy mode requires a feature map instead of scope', async () => {
 });
 
 test('every design requires independent plan review before build', async (t) => {
-  for (const mode of ['light', 'fix', 'feature', 'legacy']) {
+  for (const mode of ['fix', 'feature', 'legacy']) {
     await t.test(mode, async () => {
       const root = await mkdtemp(path.join(tmpdir(), 'kelin-design-'));
       assert.equal(run(['init', '--mode', mode], root).code, 0);
@@ -183,11 +185,12 @@ test('every design requires independent plan review before build', async (t) => 
         await artifact(root, 'feature-map.json', JSON.stringify({
           roots: ['src'], owners: [{ pattern: 'src/**', feature: 'core', verify: 'node --test' }], nonRuntime: [],
         }));
-      } else if (mode !== 'light') await artifact(root, 'scope.md', 'src/a.mjs');
-      if (mode !== 'light') assert.equal(run(['advance'], root).code, 0);
-      const plan = mode === 'light' ? validLightPlan : validStandardPlan;
+      } else {
+        await artifact(root, 'scope.md', 'src/a.mjs');
+      }
+      assert.equal(run(['advance'], root).code, 0);
       await artifact(root, 'goal.md', validGoal);
-      await artifact(root, 'plan.md', plan);
+      await artifact(root, 'plan.md', validStandardPlan);
       const missing = run(['advance'], root);
       assert.equal(missing.code, 1, missing.stdout);
       assert.match(missing.stdout, /plan-gate\.json/);
@@ -195,31 +198,24 @@ test('every design requires independent plan review before build', async (t) => 
       assert.equal(status.phase, 'design');
       assert.ok(status.required.some((item) => item.file === 'plan-gate.json' && !item.exists));
       assert.ok(status.activeSkills.includes('kelin-delegate'));
-      await writeReviewedPlan(root, plan);
+      await writeReviewedPlan(root, validStandardPlan);
       assert.equal(JSON.parse(run(['advance'], root).stdout).phase, 'build');
     });
   }
 });
 
-test('light mode skips map and post-build review', async () => {
+test('light mode runs 4-phase fast path for single-file low-risk edits without goal/plan/diary files', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'kelin-mode-light-'));
   assert.equal(run(['init', '--mode', 'light'], root).code, 0);
   assert.equal(run(['advance'], root).code, 0);
-  assert.match(run(['status'], root).stdout, /"phase": "design"/);
-  await artifact(root, 'goal.md', validGoal);
-  await writeReviewedPlan(root, validLightPlan);
+  assert.match(run(['status'], root).stdout, /"phase": "build"/);
   assert.equal(run(['advance'], root).code, 0);
-  await artifact(root, 'build.md', '完成修改\n');
-  assert.equal(run(['advance'], root).code, 0);
+  assert.match(run(['status'], root).stdout, /"phase": "verify"/);
   await writeValidAcceptance(root);
-  assert.equal(run(['advance'], root).code, 0);
-  await artifact(root, 'ship.md', '已验证通过\n');
-  assert.equal(run(['advance'], root).code, 0);
-  await artifact(root, 'reflect.md', '无新增坑\n');
   assert.equal(run(['advance'], root).code, 0);
   assert.match(run(['status'], root).stdout, /"phase": "done"/);
   const state = JSON.parse(await readFile(path.join(root, '.kelin', 'state.json'), 'utf8'));
-  assert.equal(state.history.length, 7);
+  assert.equal(state.history.length, 4);
 });
 
 test('init rejects a second run and an unknown mode', async () => {
@@ -287,10 +283,6 @@ test('mode verify rejects stale acceptance receipts when verify.json or worktree
 
   assert.equal(run(['init', '--mode', 'light'], root).code, 0);
   assert.equal(run(['advance'], root).code, 0);
-  await artifact(root, 'goal.md', validGoal);
-  await writeReviewedPlan(root, validLightPlan);
-  assert.equal(run(['advance'], root).code, 0);
-  await artifact(root, 'build.md', '完成实现\n');
   assert.equal(run(['advance'], root).code, 0);
 
   const runAcc = path.resolve(import.meta.dirname, '..', '..', 'kelin-verify', 'scripts', 'run-acceptance.mjs');
@@ -323,13 +315,7 @@ test('mode emits phase activeSkills/humanSummary, archives all done artifacts in
   await artifact(root, 'goal.md', validGoal);
   await writeReviewedPlan(root, validLightPlan);
   assert.equal(run(['advance'], root).code, 0);
-  await artifact(root, 'build.md', '完成\n');
-  assert.equal(run(['advance'], root).code, 0);
   await writeValidAcceptance(root);
-  assert.equal(run(['advance'], root).code, 0);
-  await artifact(root, 'ship.md', '已验证\n');
-  assert.equal(run(['advance'], root).code, 0);
-  await artifact(root, 'reflect.md', '已复盘\n');
   assert.equal(run(['advance'], root).code, 0);
   assert.match(run(['status'], root).stdout, /"phase": "done"/);
 
@@ -591,23 +577,19 @@ test('mode hardening: POSIX quoting, history symlink check, /.kelin migration, P
   await writeFile(path.join(shipGateDir, 'verify.json'), readFile(path.join(shipGateDir, 'sub', 'verify.json'), 'utf8') ? await readFile(path.join(shipGateDir, 'sub', 'verify.json'), 'utf8') : '');
   assert.equal(run(['init', '--mode', 'light'], shipGateDir).code, 0);
   assert.equal(run(['advance'], shipGateDir).code, 0);
-  await artifact(shipGateDir, 'goal.md', validGoal);
-  await writeReviewedPlan(shipGateDir, validLightPlan);
-  assert.equal(run(['advance'], shipGateDir).code, 0);
-  await artifact(shipGateDir, 'build.md', '完成\n');
   assert.equal(run(['advance'], shipGateDir).code, 0);
   await artifact(shipGateDir, 'verify.json', await readFile(path.join(shipGateDir, 'sub', 'verify.json'), 'utf8'));
   await artifact(shipGateDir, 'acceptance.json', wrongAcc);
   const wrongCwdAdv = run(['advance'], shipGateDir);
   assert.equal(wrongCwdAdv.code, 1);
   assert.match(wrongCwdAdv.stdout, /cwd mismatch/);
+  await artifact(shipGateDir, 'acceptance.json', '{"ok":false}\n');
+  const invalidAcc = run(['advance'], shipGateDir);
+  assert.equal(invalidAcc.code, 1);
+  assert.match(invalidAcc.stdout, /acceptance\.json/);
   await writeValidAcceptance(shipGateDir);
   assert.equal(run(['advance'], shipGateDir).code, 0);
-  await artifact(shipGateDir, 'ship.md', 'ready\n');
-  await artifact(shipGateDir, 'acceptance.json', '{"ok":false}\n');
-  const shipStale = run(['advance'], shipGateDir);
-  assert.equal(shipStale.code, 1);
-  assert.match(shipStale.stdout, /acceptance\.json/);
+  assert.match(run(['status'], shipGateDir).stdout, /"phase": "done"/);
 
   // P1-14: feature-map spec.base cannot escape --root
   const escapeMapRoot = await mkdtemp(path.join(tmpdir(), 'kelin-map-esc-'));
@@ -1186,4 +1168,159 @@ test('budget.mjs supports up to 8 read-only search subagents while keeping engin
   const parsed = JSON.parse(raw);
   assert.ok([0, 1, 2].includes(parsed.maxAgents));
   assert.equal(parsed.maxSearchAgents, parsed.maxAgents === 2 ? 8 : parsed.maxAgents === 1 ? 4 : 0);
+});
+
+test('light mode blocks substantive risk on route/init/build/verify, enforces automatic preflight on verify->done (P2-01), reuses refine fingerprint, and migrates legacy light phases', async () => {
+  const { checkWorkflow } = await import('../../kelin-plan/scripts/workflow.mjs');
+
+  // 1. P1-01: routeTask upgrades risky small edits to feature; init --mode light rejects --cross-module or risky task with exit 2
+  const routeDir = await mkdtemp(path.join(tmpdir(), 'kelin-light-risk-'));
+  const rCross = JSON.parse(run(['route', '--task', '跨模块小修，修改两个文件的审批权限判断'], routeDir).stdout);
+  assert.equal(rCross.mode, 'feature');
+  assert.ok(rCross.nextArgs.includes('--cross-module'));
+  const rAuth = JSON.parse(run(['route', '--task', '在 src/auth.ts 改一行权限判断'], routeDir).stdout);
+  assert.equal(rAuth.mode, 'feature');
+  const rSafe = JSON.parse(run(['route', '--task', '在 src/copy.ts 改一行按钮文案'], routeDir).stdout);
+  assert.equal(rSafe.mode, 'light');
+
+  assert.equal(run(['init', '--mode', 'light', '--cross-module'], routeDir).code, 2);
+  assert.equal(run(['init', '--mode', 'light', '--task', '在 src/auth.ts 改一行权限判断'], routeDir).code, 2);
+  assert.equal(run(['init', '--mode', 'light', '--task', '跨模块小修，修改两个文件的审批权限判断'], routeDir).code, 2);
+  assert.equal(existsSync(path.join(routeDir, '.kelin', 'state.json')), false, 'rejected light init must not write state.json');
+
+  // 2. P1-01 in-flight expansion: single low-risk file allowed; 2nd file or high-risk path blocked in workflow.mjs and mode advance
+  const expRepo = await mkdtemp(path.join(tmpdir(), 'kelin-light-expand-'));
+  const gitExp = (args) => execFileSync('git', args, { cwd: expRepo, encoding: 'utf8' });
+  gitExp(['init', '-q', '-b', 'main']);
+  gitExp(['config', 'user.email', 'm@example.invalid']);
+  gitExp(['config', 'user.name', 'm']);
+  await mkdir(path.join(expRepo, 'src'), { recursive: true });
+  await writeFile(path.join(expRepo, '.gitignore'), '.kelin/\n');
+  await writeFile(path.join(expRepo, 'src', 'copy.ts'), 'export const label = "old";\n');
+  await writeFile(path.join(expRepo, 'src', 'other.ts'), 'export const other = 1;\n');
+  await writeFile(path.join(expRepo, 'src', 'auth.ts'), 'export const can = () => true;\n');
+  gitExp(['add', '-A']);
+  gitExp(['commit', '-qm', 'base']);
+  gitExp(['checkout', '-qb', 'feat/light-copy']);
+
+  assert.equal(run(['init', '--mode', 'light', '--task', '改个文案 typo'], expRepo).code, 0);
+  assert.equal(run(['advance'], expRepo).code, 0);
+  assert.equal(checkWorkflow(expRepo, { target: path.join(expRepo, 'src', 'copy.ts') }).error, undefined);
+  assert.match(checkWorkflow(expRepo, { target: path.join(expRepo, 'src', 'auth.ts') }).error || '', /high-risk-path/);
+
+  await writeFile(path.join(expRepo, 'src', 'copy.ts'), 'export const label = "new";\n');
+  assert.equal(checkWorkflow(expRepo, { target: path.join(expRepo, 'src', 'copy.ts') }).error, undefined, 're-editing same single file stays allowed');
+  assert.match(checkWorkflow(expRepo, { target: path.join(expRepo, 'src', 'other.ts') }).error || '', /multi-file/);
+
+  await writeFile(path.join(expRepo, 'src', 'other.ts'), 'export const other = 2;\n');
+  const blockedExpand = run(['advance'], expRepo);
+  assert.equal(blockedExpand.code, 1, 'editing >1 file in light build must block advance without plan-gate');
+  assert.match(blockedExpand.stdout, /multi-file/);
+
+  // Adding reviewed plan unblocks expanded scope
+  await writeReviewedPlan(expRepo, validLightPlan);
+  assert.equal(run(['advance'], expRepo).code, 0);
+  assert.match(run(['status'], expRepo).stdout, /"phase": "verify"/);
+
+  // 3. P1-03 & P2-01: real light advance verify->done blocks (a) default branch main, (b) staged .xlsx, (c) post-acceptance edit
+  const preRepo = await mkdtemp(path.join(tmpdir(), 'kelin-light-preflight-'));
+  const gitPre = (args) => execFileSync('git', args, { cwd: preRepo, encoding: 'utf8' });
+  gitPre(['init', '-q', '-b', 'main']);
+  gitPre(['config', 'user.email', 'm@example.invalid']);
+  gitPre(['config', 'user.name', 'm']);
+  await writeFile(path.join(preRepo, '.gitignore'), '.kelin/\n');
+  await writeFile(path.join(preRepo, 'app.mjs'), 'export const v = 1;\n');
+  gitPre(['add', '-A']);
+  gitPre(['commit', '-qm', 'base']);
+
+  assert.equal(run(['init', '--mode', 'light'], preRepo).code, 0);
+  assert.equal(run(['advance'], preRepo).code, 0);
+  await writeFile(path.join(preRepo, 'app.mjs'), 'export const v = 2;\n');
+  assert.equal(run(['advance'], preRepo).code, 0);
+  assert.match(run(['status'], preRepo).stdout, /"phase": "verify"/);
+  await writeValidAcceptance(preRepo);
+
+  // (a) On default branch main -> blocked by automatic preflight
+  const mainBlocked = run(['advance'], preRepo);
+  assert.equal(mainBlocked.code, 1, 'light verify->done on main must fail preflight');
+  assert.match(mainBlocked.stdout, /default-branch/);
+
+  // Switch to feature branch, then (b) staged .xlsx -> blocked by automatic preflight real-data check
+  gitPre(['checkout', '-qb', 'feat/light-ok']);
+  await writeReviewedPlan(preRepo, validLightPlan);
+  await writeFile(path.join(preRepo, 'report.xlsx'), 'spreadsheet\n');
+  gitPre(['add', 'report.xlsx']);
+  await writeValidAcceptance(preRepo);
+  const xlsxBlocked = run(['advance'], preRepo);
+  assert.equal(xlsxBlocked.code, 1, 'light verify->done with staged .xlsx must fail preflight');
+  assert.match(xlsxBlocked.stdout, /real-data/);
+
+  // Clean .xlsx, re-verify, then (c) edit code after acceptance -> blocked by stale fingerprint
+  gitPre(['reset', 'HEAD', '--', 'report.xlsx']);
+  const { rm } = await import('node:fs/promises');
+  await rm(path.join(preRepo, 'report.xlsx'));
+  await writeValidAcceptance(preRepo);
+  await writeFile(path.join(preRepo, 'app.mjs'), 'export const v = 3;\n');
+  const staleBlocked = run(['advance'], preRepo);
+  assert.equal(staleBlocked.code, 1, 'light verify->done after post-acceptance edit must fail');
+  assert.match(staleBlocked.stdout, /worktree changed/);
+
+  // Re-run acceptance cleanly -> light verify->done passes!
+  await writeValidAcceptance(preRepo);
+  assert.equal(run(['advance'], preRepo).code, 0);
+  assert.match(run(['status'], preRepo).stdout, /"phase": "done"/);
+
+  // 4. refine worktree fingerprint in Git repo: unchanged code reuses acceptance; edited code forces rerun
+  const refRepo = await mkdtemp(path.join(tmpdir(), 'kelin-refine-fp-'));
+  const gitRef = (args) => execFileSync('git', args, { cwd: refRepo, encoding: 'utf8' });
+  gitRef(['init', '-q', '-b', 'feat/ref']);
+  gitRef(['config', 'user.email', 'm@example.invalid']);
+  gitRef(['config', 'user.name', 'm']);
+  await writeFile(path.join(refRepo, '.gitignore'), '.kelin/\n');
+  await writeFile(path.join(refRepo, 'a.mjs'), 'export const a = 1;\n');
+  gitRef(['add', '-A']);
+  gitRef(['commit', '-qm', 'base']);
+
+  await artifact(refRepo, 'state.json', JSON.stringify({ runId: 'ref1', mode: 'feature', phase: 'refine', history: [] }));
+  await writeReviewedPlan(refRepo, validStandardPlan);
+  await writeValidAcceptance(refRepo);
+  await writeFile(path.join(refRepo, 'a.mjs'), 'export const a = 2;\n');
+  const refDirty = run(['advance'], refRepo);
+  assert.equal(refDirty.code, 1, 'refine must block when code edited after acceptance');
+  assert.match(refDirty.stdout, /worktree changed/);
+  await writeValidAcceptance(refRepo);
+  assert.equal(run(['advance'], refRepo).code, 0, 'refine reuses fresh acceptance once worktree matches');
+  assert.match(run(['status'], refRepo).stdout, /"phase": "ship"/);
+
+  // 5. Legacy light phases (design->build, ship->verify, reflect->done) across status / write / advance / init
+  const legDesign = await mkdtemp(path.join(tmpdir(), 'kelin-leg-design-'));
+  const rawDesign = JSON.stringify({ runId: 'ld', mode: 'light', phase: 'design', history: [] });
+  await artifact(legDesign, 'state.json', rawDesign);
+  assert.equal(JSON.parse(run(['status'], legDesign).stdout).phase, 'build');
+  assert.equal(await readFile(path.join(legDesign, '.kelin', 'state.json'), 'utf8'), rawDesign, 'status must stay read-only');
+  assert.equal(checkWorkflow(legDesign, { target: path.join(legDesign, 'copy.txt') }).error, undefined);
+  assert.equal(run(['advance'], legDesign).code, 0);
+  assert.equal(JSON.parse(run(['status'], legDesign).stdout).phase, 'verify');
+
+  const legShip = await mkdtemp(path.join(tmpdir(), 'kelin-leg-ship-'));
+  const rawShip = JSON.stringify({ runId: 'ls', mode: 'light', phase: 'ship', history: [] });
+  await artifact(legShip, 'state.json', rawShip);
+  assert.equal(JSON.parse(run(['status'], legShip).stdout).phase, 'verify');
+  assert.equal(await readFile(path.join(legShip, '.kelin', 'state.json'), 'utf8'), rawShip);
+  assert.equal(checkWorkflow(legShip, { action: 'ship' }).error, undefined);
+  await writeValidAcceptance(legShip);
+  assert.equal(run(['advance'], legShip).code, 0);
+  assert.equal(JSON.parse(run(['status'], legShip).stdout).phase, 'done');
+
+  const legReflect = await mkdtemp(path.join(tmpdir(), 'kelin-leg-reflect-'));
+  const rawReflect = JSON.stringify({ runId: 'lr', mode: 'light', phase: 'reflect', history: [] });
+  await artifact(legReflect, 'state.json', rawReflect);
+  assert.equal(JSON.parse(run(['status'], legReflect).stdout).phase, 'done');
+  assert.equal(await readFile(path.join(legReflect, '.kelin', 'state.json'), 'utf8'), rawReflect);
+  assert.equal(checkWorkflow(legReflect, { target: path.join(legReflect, 'any.ts') }).error, undefined);
+  assert.equal(run(['advance'], legReflect).code, 1, 'already at done after reflect->done migration');
+  await artifact(legReflect, 'state.json', rawReflect);
+  const reInit = run(['init', '--mode', 'light'], legReflect);
+  assert.equal(reInit.code, 0, reInit.stdout);
+  assert.match(JSON.parse(reInit.stdout).archived || '', /\.kelin\/history\//, 'init must archive legacy light reflect run');
 });

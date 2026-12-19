@@ -1,6 +1,7 @@
 ---
 name: kelin-neat
 description: 收尾时把仓库里所有说法对齐一次：README、AGENTS.md、docs、旧计划、功能地图、验收清单互相矛盾或过期的地方，用代码和配置为准逐个校正，一个事实只留一个家。用户说“整理文档”“文档和代码对不上”“收尾同步一下”“清掉旧 plan”时使用。
+disable-model-invocation: true
 ---
 
 # 收尾对齐

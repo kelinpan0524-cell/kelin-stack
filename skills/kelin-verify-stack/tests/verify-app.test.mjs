@@ -62,22 +62,22 @@ test('generate previews without writing, syncs incrementally without overwriting
   const previewJson = JSON.parse(preview.stdout);
   assert.equal(previewJson.preview, true);
   assert.ok(previewJson.diff.added.some((name) => /^page-users-[a-f0-9]{6}\.md$/.test(name)));
-  assert.equal(existsSync(path.join(dir, '.zcode')), false);
+  assert.equal(existsSync(path.join(dir, '.agents')), false);
 
   const written = run(generate, ['--root', dir, '--write']);
   assert.equal(written.status, 0, written.stderr);
-  const skillFile = path.join(dir, '.zcode', 'skills', 'verify-demo-app', 'SKILL.md');
+  const skillFile = path.join(dir, '.agents', 'skills', 'verify-demo-app', 'SKILL.md');
   const body = await readFile(skillFile, 'utf8');
   for (const heading of ['## 启动', '## 体检', '## 驱动', '## 留证', '## 清理']) assert.ok(body.includes(heading), heading);
   const usersRel = previewJson.diff.added.find((name) => /^page-users-[a-f0-9]{6}\.md$/.test(name));
-  const usersFile = path.join(dir, '.zcode', 'skills', 'verify-demo-app', 'features', usersRel);
+  const usersFile = path.join(dir, '.agents', 'skills', 'verify-demo-app', 'features', usersRel);
   assert.equal(existsSync(usersFile), true);
   const usersBody = await readFile(usersFile, 'utf8');
   assert.match(usersBody, /sync_commit:/);
   assert.match(usersBody, /evidence_dir:/);
   await writeFile(usersFile, `${usersBody}\nMANUAL_NOTE_KEEP\n`);
 
-  const orphanFile = path.join(dir, '.zcode', 'skills', 'verify-demo-app', 'features', 'legacy-orphan.md');
+  const orphanFile = path.join(dir, '.agents', 'skills', 'verify-demo-app', 'features', 'legacy-orphan.md');
   await writeFile(orphanFile, '# Legacy\n');
   await mkdir(path.join(dir, 'app', 'settings'), { recursive: true });
   await writeFile(path.join(dir, 'app', 'settings', 'page.tsx'), 'export default function Page() { return null; }\n');
@@ -95,17 +95,22 @@ test('generate previews without writing, syncs incrementally without overwriting
   assert.ok(syncJson.diff.orphaned.includes('legacy-orphan.md'));
   assert.match(await readFile(usersFile, 'utf8'), /MANUAL_NOTE_KEEP/);
   assert.equal(existsSync(orphanFile), true);
-  const map = await readFile(path.join(dir, '.zcode', 'skills', 'verify-demo-app', 'features', 'README.md'), 'utf8');
+  const map = await readFile(path.join(dir, '.agents', 'skills', 'verify-demo-app', 'features', 'README.md'), 'utf8');
   assert.ok(map.includes('/users'));
   assert.ok(map.includes('/settings'));
 
   const forced = run(generate, ['--root', dir, '--write', '--force']);
   assert.equal(forced.status, 0, forced.stderr);
 
+  // Explicit --out override still writes to custom target (e.g. .zcode/skills)
+  const customOut = run(generate, ['--root', dir, '--out', path.join(dir, '.zcode', 'skills'), '--write']);
+  assert.equal(customOut.status, 0, customOut.stderr);
+  assert.equal(existsSync(path.join(dir, '.zcode', 'skills', 'verify-demo-app', 'SKILL.md')), true);
+
   // Legacy 01-*.md file matching entrypoint is preserved on sync without duplication
   const legacyDir = await project();
-  await mkdir(path.join(legacyDir, '.zcode', 'skills', 'verify-demo-app', 'features'), { recursive: true });
-  await writeFile(path.join(legacyDir, '.zcode', 'skills', 'verify-demo-app', 'features', '01-users.md'), '# 页面或接口 /users\nLEGACY_KEEP\n');
+  await mkdir(path.join(legacyDir, '.agents', 'skills', 'verify-demo-app', 'features'), { recursive: true });
+  await writeFile(path.join(legacyDir, '.agents', 'skills', 'verify-demo-app', 'features', '01-users.md'), '# 页面或接口 /users\nLEGACY_KEEP\n');
   const legacySync = run(generate, ['--root', legacyDir, '--write', '--sync']);
   assert.equal(legacySync.status, 0, legacySync.stderr);
   const legacyDiff = JSON.parse(legacySync.stdout).diff;
@@ -125,8 +130,8 @@ test('generate previews without writing, syncs incrementally without overwriting
   // Symlink escape refused
   const outside = await mkdtemp(path.join(tmpdir(), 'kelin-outside-'));
   const symDir = await project();
-  await mkdir(path.join(symDir, '.zcode'), { recursive: true });
-  await symlink(outside, path.join(symDir, '.zcode', 'skills'));
+  await mkdir(path.join(symDir, '.agents'), { recursive: true });
+  await symlink(outside, path.join(symDir, '.agents', 'skills'));
   const escaped = run(generate, ['--root', symDir, '--write']);
   assert.equal(escaped.status, 2);
 });
@@ -137,12 +142,13 @@ test('generate validates flags, rejects file --root, and --help creates no files
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Usage:/);
   assert.match(result.stdout, /--write/);
-  assert.equal(existsSync(path.join(dir, '.zcode')), false);
+  assert.match(result.stdout, /\.agents\/skills/);
+  assert.equal(existsSync(path.join(dir, '.agents')), false);
 
   const badFlag = run(generate, ['--root', dir, '--bogus'], dir);
   assert.equal(badFlag.status, 2);
   assert.match(badFlag.stderr, /--bogus/);
-  assert.equal(existsSync(path.join(dir, '.zcode')), false);
+  assert.equal(existsSync(path.join(dir, '.agents')), false);
 
   const missingVal = run(generate, ['--root', '--write'], dir);
   assert.equal(missingVal.status, 2);
@@ -165,8 +171,8 @@ test('generate handles ambiguous legacy API headings, table-footer splicing, and
   await writeFile(path.join(singleDir, 'package.json'), JSON.stringify({ name: 'single-api' }));
   await mkdir(path.join(singleDir, 'src'), { recursive: true });
   await writeFile(path.join(singleDir, 'src', 'r.ts'), "app.get('/ping', () => {});\n");
-  await mkdir(path.join(singleDir, '.zcode', 'skills', 'verify-single-api', 'features'), { recursive: true });
-  await writeFile(path.join(singleDir, '.zcode', 'skills', 'verify-single-api', 'features', '01-ping.md'), '# 页面或接口 /ping\nKEEP\n');
+  await mkdir(path.join(singleDir, '.agents', 'skills', 'verify-single-api', 'features'), { recursive: true });
+  await writeFile(path.join(singleDir, '.agents', 'skills', 'verify-single-api', 'features', '01-ping.md'), '# 页面或接口 /ping\nKEEP\n');
   const singleSync = JSON.parse(run(generate, ['--root', singleDir, '--write', '--sync'], singleDir).stdout);
   assert.ok(singleSync.diff.preserved.includes('01-ping.md'));
   assert.equal(singleSync.diff.ambiguousLegacy, undefined);
@@ -175,8 +181,8 @@ test('generate handles ambiguous legacy API headings, table-footer splicing, and
   await writeFile(path.join(dualDir, 'package.json'), JSON.stringify({ name: 'dual-api' }));
   await mkdir(path.join(dualDir, 'src'), { recursive: true });
   await writeFile(path.join(dualDir, 'src', 'r.ts'), "app.get('/ping', () => {});\napp.post('/ping', () => {});\n");
-  await mkdir(path.join(dualDir, '.zcode', 'skills', 'verify-dual-api', 'features'), { recursive: true });
-  await writeFile(path.join(dualDir, '.zcode', 'skills', 'verify-dual-api', 'features', '01-ping.md'), '# 页面或接口 /ping\nAMBIGUOUS\n');
+  await mkdir(path.join(dualDir, '.agents', 'skills', 'verify-dual-api', 'features'), { recursive: true });
+  await writeFile(path.join(dualDir, '.agents', 'skills', 'verify-dual-api', 'features', '01-ping.md'), '# 页面或接口 /ping\nAMBIGUOUS\n');
   const dualSync = JSON.parse(run(generate, ['--root', dualDir, '--write', '--sync'], dualDir).stdout);
   assert.equal(dualSync.diff.ambiguousLegacy?.length, 1);
   assert.equal(dualSync.diff.ambiguousLegacy[0].candidates.length, 2);
@@ -191,7 +197,7 @@ test('generate handles ambiguous legacy API headings, table-footer splicing, and
   await writeFile(path.join(bigDir, 'src', 'routes.ts'), routes.join('\n') + '\n');
   assert.equal(run(generate, ['--root', bigDir, '--write'], bigDir).status, 0);
 
-  const readmePath = path.join(bigDir, '.zcode', 'skills', 'verify-demo-app', 'features', 'README.md');
+  const readmePath = path.join(bigDir, '.agents', 'skills', 'verify-demo-app', 'features', 'README.md');
   const initialReadme = await readFile(readmePath, 'utf8');
   await writeFile(readmePath, `${initialReadme}\n## 手工说明\n不要破坏这段备注\n`);
 
@@ -219,13 +225,13 @@ test('generate handles ambiguous legacy API headings, table-footer splicing, and
     path.join(mixDir, 'src', 'r.ts'),
     "app.get('/items', () => {});\napp.get('/' + 'segment/'.repeat(12) + 'leaf', () => {});\napp.get('/very/deep/" + Array.from({ length: 16 }, (_, i) => `seg${i}`).join('/') + "', () => {});\n",
   );
-  await mkdir(path.join(mixDir, '.zcode', 'skills', 'verify-mix', 'features'), { recursive: true });
-  await writeFile(path.join(mixDir, '.zcode', 'skills', 'verify-mix', 'features', '01-items.md'), '# 页面或接口 /items\nMIX\n');
-  await writeFile(path.join(mixDir, '.zcode', 'skills', 'verify-mix', 'features', 'README.md'), '|ID|功能|用户怎么到达|怎么驱动|成功的样子|\n|---|---|---|---|---|\n|old|旧功能|访问 /old|点|ok|\n');
+  await mkdir(path.join(mixDir, '.agents', 'skills', 'verify-mix', 'features'), { recursive: true });
+  await writeFile(path.join(mixDir, '.agents', 'skills', 'verify-mix', 'features', '01-items.md'), '# 页面或接口 /items\nMIX\n');
+  await writeFile(path.join(mixDir, '.agents', 'skills', 'verify-mix', 'features', 'README.md'), '|ID|功能|用户怎么到达|怎么驱动|成功的样子|\n|---|---|---|---|---|\n|old|旧功能|访问 /old|点|ok|\n');
   const mixSync = JSON.parse(run(generate, ['--root', mixDir, '--write', '--sync'], mixDir).stdout);
   assert.equal(mixSync.diff.ambiguousLegacy?.length, 1);
   assert.ok(mixSync.diff.added.every((name) => name.replace(/\.md$/, '').length <= 72));
-  const mixReadme = await readFile(path.join(mixDir, '.zcode', 'skills', 'verify-mix', 'features', 'README.md'), 'utf8');
+  const mixReadme = await readFile(path.join(mixDir, '.agents', 'skills', 'verify-mix', 'features', 'README.md'), 'utf8');
   const newRows = mixReadme.trim().split('\n').slice(3);
   assert.ok(newRows.every((r) => r.split('|').length - 2 === 5), `compact 5-col table must emit 5-col rows: ${mixReadme}`);
 });
@@ -234,7 +240,7 @@ test('generated manual has executable freshness check, staleness and path-varian
   const dir = await project();
   const written = run(generate, ['--root', dir, '--write']);
   assert.equal(written.status, 0, written.stderr);
-  const body = await readFile(path.join(dir, '.zcode', 'skills', 'verify-demo-app', 'SKILL.md'), 'utf8');
+  const body = await readFile(path.join(dir, '.agents', 'skills', 'verify-demo-app', 'SKILL.md'), 'utf8');
   const health = body.slice(body.indexOf('## 体检'), body.indexOf('## 驱动'));
   assert.match(health, /git rev-parse --short HEAD/, 'health section must give the exact freshness command');
   assert.match(health, /curl/, 'health section must cover version endpoints');
@@ -280,7 +286,7 @@ test('verify-app disambiguates long route collisions and stops feature table sca
 
   await writeFile(path.join(dir, 'src', 'routes.ts'), `app.get('${prefix}alpha', () => {});\n`);
   assert.equal(runApp(generateScript, ['--root', dir, '--write'], dir).status, 0);
-  const readmePath = path.join(dir, '.zcode', 'skills', 'verify-demo', 'features', 'README.md');
+  const readmePath = path.join(dir, '.agents', 'skills', 'verify-demo', 'features', 'README.md');
   const before = await readFile(readmePath, 'utf8');
   await writeFile(readmePath, `${before.trimEnd()}\n## Notes | Extra\nkeep below\n`);
   await writeFile(path.join(dir, 'src', 'routes.ts'), `app.get('${prefix}alpha', () => {});\napp.get('${prefix}beta', () => {});\n`);
@@ -290,6 +296,6 @@ test('verify-app disambiguates long route collisions and stops feature table sca
   const headingIdx = lines.findIndex((l) => l.startsWith('## Notes | Extra'));
   const betaRowIdx = lines.findIndex((l) => l.includes(`${prefix}beta`));
   assert.ok(betaRowIdx > 0 && betaRowIdx < headingIdx, `beta row must insert before heading:\n${after}`);
-  const featureFiles = await readdir(path.join(dir, '.zcode', 'skills', 'verify-demo', 'features'));
+  const featureFiles = await readdir(path.join(dir, '.agents', 'skills', 'verify-demo', 'features'));
   assert.ok(featureFiles.length >= 3);
 });

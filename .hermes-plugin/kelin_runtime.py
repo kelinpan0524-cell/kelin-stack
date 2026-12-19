@@ -12,6 +12,7 @@ from typing import Any
 
 PLUGIN_DIR = Path(__file__).resolve().parent
 VALID_SAFETY_MODES = frozenset({"off", "relaxed", "strict"})
+VALID_WORKFLOW_GATES = frozenset({"on", "off"})
 _SEMVER_RE = re.compile(r"v?(\d+)(?:\.(\d+))?(?:\.(\d+))?")
 
 
@@ -77,6 +78,14 @@ def read_safety_mode() -> str:
     if not raw:
         return "off"
     return raw if raw in VALID_SAFETY_MODES else "strict"
+
+
+def read_workflow_gate() -> str:
+    """Match hooks/pre-tool-use.mjs workflow gate semantics (default on; fail closed on invalid values)."""
+    env_val = (os.environ.get("KELIN_WORKFLOW_GATE") or "").strip().lower()
+    if not env_val:
+        return "on"
+    return env_val if env_val in VALID_WORKFLOW_GATES else "on"
 
 
 def validate_dir(raw_path: str | None) -> tuple[Path | None, str | None]:

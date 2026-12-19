@@ -1,6 +1,7 @@
 ---
 name: kelin-correctness
 description: 回答“怎么知道 AI 写的代码是对的”。用可失败的测试、边界矩阵、差分对照、性质测试和变异 sanity 来证明行为正确，而不是看代码像不像。用户说“怎么证明写对了”“这段逻辑可靠吗”“AI 写的能信吗”时使用。
+disable-model-invocation: true
 ---
 
 # 正确性

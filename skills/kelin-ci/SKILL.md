@@ -1,6 +1,7 @@
 ---
 name: kelin-ci
 description: 把 kelin-stack 的检查装进任意仓库的 CI、PR 模板和本地 pre-commit：跑测试、AGENTS.md 预算、功能地图覆盖、验收清单，并让这些成为合并门禁。用户说“给仓库加 CI”“PR 质量太低”“把检查接进 GitHub Actions”“装个提交前检查”时使用。
+disable-model-invocation: true
 ---
 
 # 接 CI 和 PR 门禁

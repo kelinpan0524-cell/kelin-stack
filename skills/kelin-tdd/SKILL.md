@@ -1,6 +1,7 @@
 ---
 name: kelin-tdd
 description: 测试先行的最小纪律：先写会失败的测试并确认失败原因对，再写最小实现让它变绿，最后在测试不变的前提下重构。用户说“TDD”“先写测试”“怎么保证没改坏”时使用。
+disable-model-invocation: true
 ---
 
 # 测试先行

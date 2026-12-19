@@ -19,6 +19,7 @@ const VALID_MODES = new Set(Object.keys(PHASES_BY_MODE));
 const VALID_PHASES = new Set(Object.keys(PHASE_TABLE));
 const VALID_SKILL = /^verify-[a-z0-9][a-z0-9-]{0,62}$/;
 const VALID_SAFETY = new Set(['off', 'relaxed', 'strict']);
+const VALID_WORKFLOW_GATE = new Set(['on', 'off']);
 
 let raw = '';
 process.stdin.setEncoding('utf8');
@@ -104,6 +105,12 @@ const readSafetyMode = () => {
   }
 };
 
+const readWorkflowGate = () => {
+  const env = (process.env.KELIN_WORKFLOW_GATE || '').trim().toLowerCase();
+  if (!env) return 'on';
+  return VALID_WORKFLOW_GATE.has(env) ? env : 'on';
+};
+
 const readState = () => {
   if (!projectDir) return null;
   const file = path.join(projectDir, '.kelin', 'state.json');
@@ -153,6 +160,7 @@ const isAgentsOnboarded = () => {
 
 const version = readVersion();
 const mode = readSafetyMode();
+const workflowGate = readWorkflowGate();
 const state = readState();
 const verifySkills = findVerifySkills();
 const frozen = Boolean(projectDir) && existsSync(path.join(projectDir, '.kelin', 'freeze.json'));
@@ -161,33 +169,36 @@ const agentsOnboarded = isAgentsOnboarded();
 const stateLine = (() => {
   if (!state) {
     return projectDir
-      ? '当前流程：未初始化；直接用 kelin mode 或说“kelin mode setup”一键接入项目。'
-      : '当前流程：未打开工作区；打开项目后用 kelin-mode init。';
+      ? '当前流程：未初始化（用 kelin-mode 路由或 kelin mode setup 接入）。'
+      : '当前流程：未打开工作区（打开项目后用 kelin-mode init）。';
   }
   const active = phaseMeta(state.phase, state.mode).activeSkills;
   return active.length
-    ? `当前流程：mode=${state.mode} phase=${state.phase}（本阶段配套：${active.join('、')}）。`
+    ? `当前流程：mode=${state.mode} phase=${state.phase}（配套：${active.join('、')}）。`
     : `当前流程：mode=${state.mode} phase=${state.phase}。`;
 })();
 
 const verifyLine = verifySkills.length
-  ? `本地验证：${verifySkills.join('、')}；验证阶段优先按它的启动/体检/驱动/留证/清理执行。`
-  : '本地验证：未发现 verify-*；需要时用 kelin-verify-app 生成。';
+  ? `本地验证：${verifySkills.join('、')}。`
+  : '本地验证：未发现 verify-*（需要时用 kelin-verify-app 生成）。';
 
-const lines = [
-  `[kelin-stack ${version}] 已自动启用，用户不需要点名 skill。`,
-  '入口：非平凡任务（跨 2 个文件、多步、产品/交付/审计）或只读调研/原型/续做/盯 PR，先加载 kelin-mode 路由选剧本；单文件小修直接做 + kelin-verify 快速档。',
-  `自动：PreToolUse 安全钩子模式=${mode}（KELIN_SAFETY 或 ~/.kelin/safety.mode）；编辑冻结${frozen ? '已开启' : '未开启'}。`,
+const onboardTag = projectDir
+  ? (agentsOnboarded ? ' | AGENTS=已就绪' : ' | AGENTS=未接入(kelin mode setup)')
+  : '';
+
+const dynamicLines = [
+  `[kelin-stack ${version}] 安全=${mode}(KELIN_SAFETY) | 门禁=${workflowGate}(KELIN_WORKFLOW_GATE) | 冻结=${frozen ? '开启' : '未开启'}${onboardTag}`,
   stateLine,
-  '续做先查 mode status 和 delegate status。计划须独立复审，小问题放行。开发中断先查原任务，交付前核对当前版本的验收和审查。',
-  ...(projectDir
-    ? [agentsOnboarded
-      ? '项目接入：AGENTS.md 已就绪（可用 kelin mode setup 查看环境与验证配置）。'
-      : '项目接入：未检测到工作流规则块，可随时说“kelin mode setup”一键预览并接入 AGENTS.md/边界策略。']
-    : []),
   verifyLine,
-  '纪律：先证明再说完成；部署要人点头；真实数据不入库；秘密不落盘。不要等用户说“用 kelin-*”。',
 ];
+
+const staticEntryLines = [
+  '入口：跨文件/多步/产品/权限/数据任务先用 kelin-mode；单文件低风险小修直接做 + kelin-verify 快速档（无需等用户点名）。',
+  '流程：续做先查 mode status / delegate status；复杂计划须独立只读复审，仅 P2/P3 记录放行；交付前跑 kelin-verify + kelin-review。',
+  '纪律：先证明再说完成；部署/发布须人确认；真实数据不入库；秘密不落盘；一任务一分支。',
+];
+
+const lines = isAgy ? dynamicLines : [...staticEntryLines, ...dynamicLines];
 
 if (isAgy) {
   process.stdout.write(JSON.stringify({

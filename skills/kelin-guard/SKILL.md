@@ -1,6 +1,7 @@
 ---
 name: kelin-guard
 description: 发现一个 bug 或重复纠错后，选最强且最便宜的防再犯手段并证明能拦住：先架构/类型/带指引的 Lint 棘轮，再回归测试与 CI，最后才是 AGENTS.md。用户说“这个 bug 怎么防再犯”“写个 lint”“加个检查”“别再犯了”时使用。
+disable-model-invocation: true
 ---
 
 # 防再犯
@@ -22,7 +23,7 @@ description: 发现一个 bug 或重复纠错后，选最强且最便宜的防�
 | 2 | 带修法指引的 Lint / 棘轮 | 编译器看不到的危险写法或老仓存量规范 | 提交时拦住 |
 | 3 | 回归测试（旧代码必须失败） | 任何行为错误或外部契约 | 行为级拦住 |
 | 4 | CI 检查 / 脚本 | 跨文件映射、数据约束、门禁汇总 | 合并前拦住 |
-| 5 | AGENTS.md 一句话 + 执行器表 | 无法自动检测的判断（配执行器登记） | 最弱，只做提醒 |
+| 5 | AGENTS.md 一句话 | 无法自动检测的判断（映射留在 `guards.json`） | 最弱，只做提醒 |
 
 **报错即指导**：自定义 lint/检查报错必须直接写出正确写法（哪个文件的哪个函数或类型）。**结构或检查防住后，同步删掉对应旧文字提醒。**
 
@@ -54,7 +55,7 @@ node "$SKILL_DIR"/scripts/ratchet-check.mjs ratchet.json --update-baseline
 node "$SKILL_DIR"/scripts/guard-check.mjs guards.json
 ```
 
-`AGENTS.md` 同步留一张规则 ↔ 执行器映射，确保本地和 CI 跑同一条命令。
+`guards.json` 为规则 ↔ 执行器的唯一权威映射（本地与 CI 均以其中命令为准）；已被架构、类型、Lint、测试或 CI 防住的条款从 `AGENTS.md` 彻底删除，不留双份文字提醒。
 
 ## 严进常删与不加的情形
 

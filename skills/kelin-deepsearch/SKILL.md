@@ -1,6 +1,7 @@
 ---
 name: kelin-deepsearch
 description: 多角度深度调研：先摸清全貌再拆解子问题，分轨核验一手信源并汇总带引用报告。用于技术选型横评、竞品/开源方案摸底、跨源调研；单点事实查询不用。用户说“深度调研”“全网调研”“技术选型对比”“竞品调研”“deepsearch”“deep research”时使用。
+disable-model-invocation: true
 ---
 
 # 多角度深度调研

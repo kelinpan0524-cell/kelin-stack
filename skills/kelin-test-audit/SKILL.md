@@ -1,6 +1,7 @@
 ---
 name: kelin-test-audit
 description: 清理低价值测试：找出永远通过、自己和自己比、只存快照、永久跳过、复制夹具的测试，按退役卡逐条评估，默认只报不改。用户说“测试太多太慢”“哪些测试可以删”“测试没在保护行为”时使用。
+disable-model-invocation: true
 ---
 
 # 测试价值清扫

@@ -1,6 +1,7 @@
 ---
 name: kelin-docs
 description: 从 skills 目录生成文档：skill 索引、命令速查、一页 agent digest，并做 drift check，手改生成文件会被 CI 拦。用户说“更新文档索引”“生成 agents digest”“文档和 skill 对不上”时使用。
+disable-model-invocation: true
 ---
 
 # 生成式文档

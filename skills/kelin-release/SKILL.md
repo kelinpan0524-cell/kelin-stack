@@ -1,6 +1,7 @@
 ---
 name: kelin-release
 description: 自动化发布：先过发布闸门（CI 绿、验证回执、CHANGELOG），再升版本、打 tag、建 GitHub Release。默认只出计划，真正发布必须显式确认。用户说“发版”“打 tag”“做个 release”“版本号怎么升”时使用。
+disable-model-invocation: true
 ---
 
 # 发布

@@ -802,7 +802,7 @@ print(json.dumps({"skills": sorted(ctx.skills), "tools": sorted(ctx.tools), "hoo
       record('hermes-installer-roundtrip', instOk, instOk ? 'dry-run+install+uninstall ok' : (inst.stderr || uninst.stderr || dry.stderr).trim().slice(0, 160));
     } else {
       const registry = await loadRegistry();
-      const coreSkills = ['kelin-mode', 'kelin-plan', 'kelin-review', 'kelin-verify'];
+      const coreSkills = ['kelin-mode', 'kelin-verify', 'kelin-review', 'kelin-ship'];
       let skillsOk = true;
       for (const name of coreSkills) {
         const parsed = parseFrontmatter(await readFile(path.join(pluginRoot, registry.skills, name, 'SKILL.md'), 'utf8'));

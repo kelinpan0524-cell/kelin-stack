@@ -476,3 +476,55 @@ test('antigravity PreToolUse enforces edit freeze on write_file, edit_file and r
     assert.deepEqual(JSON.parse(res.stdout), { decision: 'ask' }, `expected defer for: ${cmd}`);
   }
 });
+
+test('KELIN_SAFETY and KELIN_WORKFLOW_GATE are decoupled across targeted and empty-target writes without weakening freeze or read-only modes', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'kelin-dual-switch-'));
+  await mkdir(path.join(dir, '.kelin'), { recursive: true });
+  await mkdir(path.join(dir, 'src'), { recursive: true });
+  await mkdir(path.join(dir, 'docs'), { recursive: true });
+  await writeFile(path.join(dir, '.kelin', 'state.json'), JSON.stringify({ mode: 'feature', phase: 'intake', history: [] }));
+
+  const targetWrite = { hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: path.join(dir, 'src', 'a.ts') }, cwd: dir };
+  const emptyTargetWrite = { hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: {}, cwd: dir };
+
+  // Default: KELIN_SAFETY=off, KELIN_WORKFLOW_GATE=on -> blocks unplanned coding writes on BOTH branches
+  const envDefault = { ZCODE_PROJECT_DIR: dir, KELIN_SAFETY: 'off', KELIN_WORKFLOW_GATE: '' };
+  assert.equal(JSON.parse(runHook(targetWrite, envDefault).stdout).hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(JSON.parse(runHook(emptyTargetWrite, envDefault).stdout).hookSpecificOutput.permissionDecision, 'deny');
+
+  // Invalid KELIN_WORKFLOW_GATE fails closed to on on BOTH branches with stderr warning
+  for (const bad of ['false', '0', 'disabled', 'typo']) {
+    const tRes = runHook(targetWrite, { ZCODE_PROJECT_DIR: dir, KELIN_SAFETY: 'off', KELIN_WORKFLOW_GATE: bad });
+    assert.equal(JSON.parse(tRes.stdout).hookSpecificOutput.permissionDecision, 'deny', `target bad=${bad}`);
+    assert.match(tRes.stderr, /invalid KELIN_WORKFLOW_GATE/);
+    const eRes = runHook(emptyTargetWrite, { ZCODE_PROJECT_DIR: dir, KELIN_SAFETY: 'off', KELIN_WORKFLOW_GATE: bad });
+    assert.equal(JSON.parse(eRes.stdout).hookSpecificOutput.permissionDecision, 'deny', `empty bad=${bad}`);
+  }
+
+  // Explicit KELIN_WORKFLOW_GATE=off skips coding workflow write-gate on BOTH branches
+  const envOff = { ZCODE_PROJECT_DIR: dir, KELIN_SAFETY: 'off', KELIN_WORKFLOW_GATE: 'off' };
+  assert.equal(runHook(targetWrite, envOff).stdout, '');
+  assert.equal(runHook(emptyTargetWrite, envOff).stdout, '');
+
+  // Antigravity also respects KELIN_WORKFLOW_GATE=off on both branches
+  const agyTarget = { hookEventName: 'PreToolUse', cwd: dir, workspacePaths: [dir], toolCall: { name: 'write_file', args: { Path: path.join(dir, 'src', 'a.ts') } } };
+  const agyEmpty = { hookEventName: 'PreToolUse', cwd: dir, workspacePaths: [dir], toolCall: { name: 'write_file', args: {} } };
+  assert.equal(JSON.parse(runAgyHook(agyTarget, { KELIN_SAFETY: 'off', KELIN_WORKFLOW_GATE: 'on' }).stdout).decision, 'deny');
+  assert.equal(JSON.parse(runAgyHook(agyEmpty, { KELIN_SAFETY: 'off', KELIN_WORKFLOW_GATE: 'on' }).stdout).decision, 'deny');
+  assert.deepEqual(JSON.parse(runAgyHook(agyTarget, { KELIN_SAFETY: 'off', KELIN_WORKFLOW_GATE: 'off' }).stdout), { decision: 'ask' });
+  assert.deepEqual(JSON.parse(runAgyHook(agyEmpty, { KELIN_SAFETY: 'off', KELIN_WORKFLOW_GATE: 'off' }).stdout), { decision: 'ask' });
+
+  // KELIN_WORKFLOW_GATE=off does NOT weaken edit freeze when KELIN_SAFETY=strict (both branches!)
+  assert.equal(spawnSync(process.execPath, [freeze, 'set', 'src', '--root', dir], { encoding: 'utf8' }).status, 0);
+  const envStrictGateOff = { ZCODE_PROJECT_DIR: dir, KELIN_SAFETY: 'strict', KELIN_WORKFLOW_GATE: 'off' };
+  assert.equal(runHook(targetWrite, envStrictGateOff).stdout, '', 'inside freeze allowed when workflow gate off');
+  const outsideWrite = { hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: path.join(dir, 'docs', 'b.md') }, cwd: dir };
+  assert.equal(JSON.parse(runHook(outsideWrite, envStrictGateOff).stdout).hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(JSON.parse(runHook(emptyTargetWrite, envStrictGateOff).stdout).hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(spawnSync(process.execPath, [freeze, 'clear', '--root', dir], { encoding: 'utf8' }).status, 0);
+
+  // KELIN_WORKFLOW_GATE=off does NOT weaken read-only audit/investigate modes
+  await writeFile(path.join(dir, '.kelin', 'state.json'), JSON.stringify({ mode: 'audit', phase: 'audit', history: [] }));
+  assert.equal(JSON.parse(runHook(targetWrite, envOff).stdout).hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(JSON.parse(runHook(emptyTargetWrite, envOff).stdout).hookSpecificOutput.permissionDecision, 'deny');
+});

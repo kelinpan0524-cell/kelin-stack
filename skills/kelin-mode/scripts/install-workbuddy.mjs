@@ -191,10 +191,11 @@ finally:
 };
 
 const normalizeAgentForWorkBuddy = (raw, stem) => {
-  const lines = raw.split(/\r?\n/);
-  if (lines[0] !== '---') return raw;
+  const rewritten = raw.replace(/\.\.\/\.\.\/(kelin-[a-z0-9-]+)\//g, '../skills/$1/');
+  const lines = rewritten.split(/\r?\n/);
+  if (lines[0] !== '---') return rewritten;
   const end = lines.indexOf('---', 1);
-  if (end < 0) return raw;
+  if (end < 0) return rewritten;
   const fm = lines.slice(1, end);
   let hasName = false;
   let hasModel = false;
@@ -250,15 +251,15 @@ const skillsDir = path.join(repo, 'skills');
 const skillNames = readdirSync(skillsDir)
   .filter((name) => name.startsWith('kelin-') && existsSync(path.join(skillsDir, name, 'SKILL.md')))
   .sort();
-const agentsDir = path.join(repo, 'agents');
-const agentFiles = existsSync(agentsDir) ? readdirSync(agentsDir).filter((f) => f.endsWith('.md')).sort() : [];
+const rolesDir = path.join(repo, 'skills', 'kelin-mode', 'roles');
+const roleFiles = existsSync(rolesDir) ? readdirSync(rolesDir).filter((f) => f.endsWith('.md')).sort() : [];
 
 process.stdout.write('宿主: workbuddy  范围: user（原生本地插件市场目录，不修改 WorkBuddy 配置文件）\n');
 process.stdout.write(`目标目录: ${marketDir}\n`);
 process.stdout.write(
-  `包含组件: marketplace.json + plugin.json + ${skillNames.length} skills + ${agentFiles.length} agents + hooks(SessionStart/PreToolUse + run-node.sh) + assets + docs\n`,
+  `包含组件: marketplace.json + plugin.json + ${skillNames.length} skills + ${roleFiles.length} agents + hooks(SessionStart/PreToolUse + run-node.sh) + assets + docs\n`,
 );
-process.stdout.write('排除项: .git、.kelin、.github、evals、ZCode hooks/hooks.json、Antigravity 根 hooks.json\n');
+process.stdout.write('排除项: .git、.kelin、.github、evals、skills/*/tests、ZCode hooks/hooks.json、Antigravity 根 hooks.json\n');
 
 if (dryRun) {
   verifyExistingMarketDir();
@@ -275,7 +276,7 @@ try {
   mkdirSync(path.join(stagePluginDir, '.codebuddy-plugin'), { recursive: true });
   mkdirSync(path.join(stagePluginDir, 'hooks'), { recursive: true });
   mkdirSync(path.join(stagePluginDir, 'skills'), { recursive: true });
-  mkdirSync(path.join(stagePluginDir, 'agents'), { recursive: true });
+  if (roleFiles.length > 0) mkdirSync(path.join(stagePluginDir, 'agents'), { recursive: true });
   mkdirSync(path.join(stagePluginDir, 'assets'), { recursive: true });
   mkdirSync(path.join(stagePluginDir, 'docs'), { recursive: true });
 
@@ -305,9 +306,9 @@ try {
     'utf8',
   );
 
-  // Drop custom "hooks" path in staged plugin because hooks/workbuddy-hooks.json is installed at default hooks/hooks.json.
   const stagedMeta = { ...meta };
   delete stagedMeta.hooks;
+  if (roleFiles.length > 0) stagedMeta.agents = './agents';
   writeFileSync(path.join(stagePluginDir, '.codebuddy-plugin', 'plugin.json'), `${JSON.stringify(stagedMeta, null, 2)}\n`, 'utf8');
 
   cpSync(wbHooksPath, path.join(stagePluginDir, 'hooks', 'hooks.json'));
@@ -317,12 +318,20 @@ try {
   cpSync(path.join(repo, 'hooks', 'pre-tool-use.mjs'), path.join(stagePluginDir, 'hooks', 'pre-tool-use.mjs'));
 
   for (const name of skillNames) {
-    cpSync(path.join(skillsDir, name), path.join(stagePluginDir, 'skills', name), { recursive: true });
+    const srcSkill = path.join(skillsDir, name);
+    cpSync(srcSkill, path.join(stagePluginDir, 'skills', name), {
+      recursive: true,
+      filter: (srcPath) => {
+        const rel = path.relative(srcSkill, srcPath).split(path.sep);
+        return !rel.includes('tests') && !rel.includes('__pycache__');
+      },
+    });
   }
-  for (const file of agentFiles) {
-    const stem = path.basename(file, '.md');
-    const body = readFileSync(path.join(agentsDir, file), 'utf8');
-    writeFileSync(path.join(stagePluginDir, 'agents', file), normalizeAgentForWorkBuddy(body, stem), 'utf8');
+  for (const file of roleFiles) {
+    const outFile = file.startsWith('kelin-') ? file : `kelin-${file}`;
+    const stem = path.basename(outFile, '.md');
+    const body = readFileSync(path.join(rolesDir, file), 'utf8');
+    writeFileSync(path.join(stagePluginDir, 'agents', outFile), normalizeAgentForWorkBuddy(body, stem), 'utf8');
   }
   if (existsSync(path.join(repo, 'assets', 'logo.svg'))) {
     cpSync(path.join(repo, 'assets', 'logo.svg'), path.join(stagePluginDir, 'assets', 'logo.svg'));

@@ -1,6 +1,7 @@
 ---
 name: kelin-decision-log
 description: 记录关键决策：时间、阶段、做了什么决定、为什么、证据、结果。用于事后复盘和接手，避免“当时为什么这么改”没人说得清。用户说“记一下这个决定”“决策日志”“为什么选这个方案”时使用。
+disable-model-invocation: true
 ---
 
 # 决策日志

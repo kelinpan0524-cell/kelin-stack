@@ -1,6 +1,7 @@
 ---
 name: kelin-grill
 description: 把方案、决定或想法一层层问透，只问不答：把决策画成设计树，每轮把“现在就能问的”一次问完、每题给推荐答案，事实自己去查、决定交给他，问到没有悬空分支才收。用户说“拷问我”“grill me”“pressure-test 这个方案”“把这事想透”“别急着写先问清楚”“我是不是漏了什么”时使用。
+disable-model-invocation: true
 ---
 
 # 拷问

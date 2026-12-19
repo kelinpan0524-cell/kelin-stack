@@ -11,7 +11,7 @@ Generate a project-local verify-<app> skill (preview by default; pass --write to
 Options:
   --root <dir>   Project root to scan (default: cwd)
   --name <app>   Override detected app name
-  --out <dir>    Output skills directory (default: <root>/.zcode/skills)
+  --out <dir>    Output skills directory (default: <root>/.agents/skills)
   --write        Write generated files to disk
   --sync         Incrementally add missing features without overwriting edited ones
   --force        Overwrite existing files (use only for deliberate regeneration)
@@ -66,7 +66,7 @@ const scan = await scanApp(root, { limit: Infinity });
 const NEW_STUB_LIMIT = 30;
 const appName = option('--name', scan.name);
 const slug = appName.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'app';
-const outBase = path.resolve(option('--out', path.join(root, '.zcode', 'skills')));
+const outBase = path.resolve(option('--out', path.join(root, '.agents', 'skills')));
 const skillDir = path.join(outBase, `verify-${slug}`);
 const write = Boolean(options.get('--write'));
 const sync = Boolean(options.get('--sync'));

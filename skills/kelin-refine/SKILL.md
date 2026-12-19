@@ -1,6 +1,7 @@
 ---
 name: kelin-refine
 description: 精炼代码：按必要性阶梯删掉不该存在的东西，合并重复，去掉猜测性抽象，只保留代码本身说不出来的注释。用户说“精简一下”“代码太啰嗦”“删掉没用的”“over-engineering 审查”时使用。
+disable-model-invocation: true
 ---
 
 # 精炼

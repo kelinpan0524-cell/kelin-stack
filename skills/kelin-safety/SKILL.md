@@ -1,11 +1,15 @@
 ---
 name: kelin-safety
 description: 运行时安全钩子：在命令和写入执行前拦下 rm -rf /、强推默认分支、越界编辑等灾难操作；普通递归删除先问，开发目录里的清理放行。和 kelin-guard 不同，这个管“现在这一下”，不管“以后不再犯”。用户说“防误删”“安全钩子”“拦一下危险命令”时使用。
+disable-model-invocation: true
 ---
 
 # 运行时安全
 
-**三档模式（默认关闭）**：`KELIN_SAFETY` 环境变量或 `~/.kelin/safety.mode` 文件（echo strict > ~/.kelin/safety.mode）。`off`（默认）＝钩子完全不启动；`relaxed`＝只挡灾难级（根目录递归删除、强推默认分支）；`strict`＝全量（灾难拒绝 + 高危问人）。要求才开启。
+**两个解耦的独立开关**：
+
+- **安全与冻结钩子（`KELIN_SAFETY`，默认 `off`）**：通过 `KELIN_SAFETY` 环境变量或 `~/.kelin/safety.mode` 配置（如 `echo strict > ~/.kelin/safety.mode`）。`off`（默认）＝关闭危险命令拦截与 `.kelin/freeze.json` 范围冻结；`relaxed`＝只挡灾难级（根目录递归删除、强推默认分支）；`strict`＝全量（灾难拒绝 + 高危问人 + 范围冻结）。非法值 fail-closed 退回 `strict`。
+- **工作流写门禁（`KELIN_WORKFLOW_GATE`，默认 `on`）**：独立于 `KELIN_SAFETY` 运行，在写/编辑/补丁工具执行前校验 `.kelin/plan.md`、`plan-gate.json` 与 `light` 单文件低风险范围约束；非法值 fail-closed 为 `on`，显式设 `KELIN_WORKFLOW_GATE=off` 可放行编码写门禁，但**不会削弱**独立的 `.kelin/freeze.json` 冻结范围（当 `KELIN_SAFETY` 开启时）、只读限制或 `preflight` 预检。Antigravity / WorkBuddy / ZCode / Hermes 四宿主一致生效。
 
 > 命令里的 `$SKILL_DIR` 指本 Skill 所在目录的绝对路径，执行前先替换成实际路径。
 
@@ -13,7 +17,7 @@ description: 运行时安全钩子：在命令和写入执行前拦下 rm -rf /�
 
 ## 装了什么
 
-- `hooks/hooks.json`（ZCode）与 `hooks.json`（Antigravity）：`PreToolUse`，覆盖命令与文件写入/编辑；
+- `hooks/hooks.json`（ZCode）、`hooks.json`（Antigravity）、`hooks/workbuddy-hooks.json`（WorkBuddy）与 `.hermes-plugin/kelin_hooks.py`（Hermes）：`PreToolUse` / `pre_tool_call`，覆盖命令与文件写入/编辑/补丁；
 - `hooks/pre-tool-use.mjs`：读工具输入，调用判定模块；
 - `skills/kelin-safety/scripts/check-command.mjs`：命令判定，可单独测；
 - `skills/kelin-safety/scripts/freeze-lib.mjs`：编辑范围冻结；

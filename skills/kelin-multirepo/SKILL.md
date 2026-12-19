@@ -1,6 +1,7 @@
 ---
 name: kelin-multirepo
 description: 多仓库老项目统筹：先画仓库与数据所有权地图，再选集成方式（API/事件优先，避免跨仓共享库表），用契约和部署顺序管理跨仓改动。用户说“多个仓库”“仓库太多太乱”“数据共库还是 API”“跨仓改造”时使用。
+disable-model-invocation: true
 ---
 
 # 多仓库统筹

@@ -27,7 +27,7 @@
 
 凡是承诺“只预览不写入”的命令，验证不能只看它打印了什么，必须核对它承诺不碰的边界确实没动：
 
-- 文件系统：前后检查目标目录/文件不存在或哈希不变（例：`skills/kelin-verify-stack/tests/verify-app.test.mjs` 断言 `generate.mjs` 预览后 `.zcode` 不存在）；
+- 文件系统：前后检查目标目录/文件不存在或哈希不变（例：`skills/kelin-verify-stack/tests/verify-app.test.mjs` 断言 `generate.mjs` 预览后 `.agents` 不存在）；
 - Git 仓库：对比 `git status --porcelain` 与目标 ref SHA 未变化；
 - 网络/外部写操作：指向本地桩或确认无外发请求。
 

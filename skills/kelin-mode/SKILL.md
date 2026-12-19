@@ -1,6 +1,6 @@
 ---
 name: kelin-mode
-description: 自动编排整套 kelin-stack：安装后 SessionStart 自动启用；说“kelin mode setup”一键配置环境，说“kelin mode”自动路由并串联 goal、plan（含设计草图）、map、tdd、verify、review、refine、ship，每步有产物和门禁。工程子代理最多 2 个（纯只读搜索最多 8 个），适配 24GB 内存。
+description: 工程总入口与自动编排：用“kelin mode setup”接入仓库，用“kelin mode”按九条剧本自动路由、推进门禁并按需读专职技能。
 ---
 
 # kelin-mode
@@ -9,7 +9,14 @@ description: 自动编排整套 kelin-stack：安装后 SessionStart 自动启�
 
 目标：**新手只要说一句“kelin mode setup”或“用 kelin mode 做 X”，agent 自动选路、导入配套 skill 并按门禁推进。**
 
-安装后 SessionStart 自动注入激活上下文；不需要记忆 41 个 skill 名字，完整阶段与判定明细见 [references/routing.md](references/routing.md)。
+安装后默认仅常驻 4 个核心入口（`kelin-mode` / `kelin-verify` / `kelin-review` / `kelin-ship`），其余 37 个专职技能设为静音以压低开场上下文。路由、阶段 `activeSkills` 或用户点名用到专职技能时，按 `"$SKILL_DIR"/../<skill>/SKILL.md` 直接读取对应技能文件（Hermes 用 `kelin_skill` 工具），完整阶段与判定明细见 [references/routing.md](references/routing.md)。
+
+按需读取的 37 个静音专职技能（路径均为 `"$SKILL_DIR"/../<skill>/SKILL.md`）：
+- **规划**：`kelin-goal`、`kelin-product`、`kelin-grill`、`kelin-plan`、`kelin-deepsearch`、`kelin-blast-radius`、`kelin-map`、`kelin-legacy`、`kelin-multirepo`、`kelin-ci`
+- **执行**：`kelin-tdd`、`kelin-correctness`、`kelin-loop`、`kelin-refine`、`kelin-guard`、`kelin-safety`、`kelin-test-audit`
+- **交付**：`kelin-delegate`、`kelin-audit`、`kelin-ui`、`kelin-unslop`、`kelin-brief`、`kelin-release`、`kelin-watch`、`kelin-decision-log`
+- **上下文**：`kelin-recall`、`kelin-branches`、`kelin-agents`、`kelin-neat`、`kelin-reflect`、`kelin-principles`
+- **验证与维护**：`kelin-evals`、`kelin-docs`、`kelin-verify-stack`、`kelin-verify-app`、`kelin-benchmark`、`kelin-health`
 
 ## 零门槛自动入口（kelin mode / setup / route）
 
@@ -29,7 +36,7 @@ description: 自动编排整套 kelin-stack：安装后 SessionStart 自动启�
 | 你看到的情况 | 该做什么 | 不该做什么 |
 | --- | --- | --- |
 | 刚装好插件、第一次开仓库 | `mode.mjs setup --root .`（看清清单再 `--apply`） | 不要盲目手写规则或跳过检查 |
-| 只有一个文件、不到 30 分钟 | `kelin-mode light` 或直接改 + `kelin-verify` 快速档 | 写了轻量计划也要独立复审 |
+| 单文件低风险小修（未碰权限/数据/高危路径） | `kelin-mode light`（4 阶段，免写计划）或直接改 + `kelin-verify` | 扩到多文件/高危路径或已有 `plan.md` 须升 `feature` / 复审 |
 | 2-5 个文件、需求清楚 | `kelin-plan` + `kelin-tdd` + `kelin-verify` | 复审一位即可 |
 | 跨模块、动数据、对外接口 | `kelin-mode feature` | 不要跳过 map |
 | 需求模糊 / 只给十几个字 | `kelin-grill` 先问透 + `kelin-goal` 写契约 | 不要边猜边写代码 |
@@ -39,13 +46,13 @@ description: 自动编排整套 kelin-stack：安装后 SessionStart 自动启�
 | 老仓库、迁移或跨仓 | `kelin-mode legacy`（多仓加 `kelin-multirepo`） | 不要两个仓同时改或大爆炸重写 |
 | 前端界面 / AI 味文案 | 配套 `kelin-ui` / `kelin-unslop` | 不要只看代码或套话互换 |
 
-plan / refine / verify 三档与 ZCode `/workflow` 选择细节见 [references/routing.md](references/routing.md)。
+plan / refine / verify 三档与子代理分工细节见 [references/routing.md](references/routing.md)。
 
 ## 九条剧本（5 主轨道 + 4 轻剧本）
 
 | 剧本 | 适用 | 主链路 |
 | --- | --- | --- |
-| `light` | 单文件、文案、小修 | intake → design（三行）→ build → verify（快速）→ ship → reflect → done |
+| `light` | 仅单文件低风险小修 | intake → build → verify（含自动 `preflight`）→ done（扩围/高危升 `feature`） |
 | `feature` | 加功能、改行为 | intake → map → design（跨模块含草图）→ build → verify → review → refine → ship → reflect → done |
 | `fix` | 修 bug、回归 | intake → map → design → build（`tdd` + `guard`）→ verify → review → refine → ship → reflect → done |
 | `legacy` | 老仓库改造、迁移 | intake → map（`feature-map.json`）→ design → build（切片）→ verify → review → refine → ship → reflect → done |
@@ -67,12 +74,12 @@ plan / refine / verify 三档与 ZCode `/workflow` 选择细节见 [references/r
 | map | `scope.md` 或 `feature-map.json` | `map-check.mjs` |
 | audit | `audit.md`（仅 `audit` 模式） | `audit-check.mjs` |
 | design | `goal.md` + `plan.md` + `plan-gate.json` | `goal-check`、`check-plan`、`plan-gate` |
-| build | `build.md` | 单测 / `guard-check` / `ratchet-check` |
-| verify | `verify.json` + `acceptance.json`（`VERIFIED` + 指纹） | `run-acceptance.mjs` / `verify-*` |
+| build | 代码与测试改动（不强制空壳 `build.md`） | 单测 / `guard-check` / `ratchet-check` |
+| verify | `verify.json` + `acceptance.json`（`VERIFIED` + 指纹） | `run-acceptance.mjs` / `verify-*`（`light` 同步自动 `preflight`） |
 | review | `review.md` | `gate-scan.mjs` + `review-check.mjs` |
-| refine | `refine.md`（须重跑 `verify`） | `run-acceptance.mjs` |
-| ship | `ship.md` | `neat-check.mjs` + `preflight.mjs` |
-| reflect | `reflect.md` | `decision-check.mjs` |
+| refine | 精简后的工作树（改码须重跑 `verify` 刷新指纹） | `run-acceptance.mjs` / `neat-check.mjs` |
+| ship | 已检工作树与 PR 说明（不强制空壳 `ship.md`） | `neat-check.mjs` + `preflight.mjs` |
+| reflect | 沉淀结论或关键决策（不强制空壳 `reflect.md`） | `decision-check.mjs` |
 
 用脚本推进，**不要手改 `state.json` 绕过门禁**：
 
@@ -104,10 +111,10 @@ node "$SKILL_DIR"/scripts/mode.mjs advance --root .
 - **intake**：`ensure-workflow.mjs` 幂等检查 `AGENTS.md`，读 `kelin-policy.json` 与 `git status`，确定模式与风险；高风险先停。
 - **map**：`kelin-map` 建/更新地图或 `scope.md`，`kelin-blast-radius` 算影响面。
 - **design**：`kelin-goal` + `kelin-plan`（先切最小闭环分批上线，外部底座先跑 10 行真探针；跨模块出设计草图）。所有档位先按 `kelin-plan` 做独立复审，只剩 P2/P3 就放行。未获实施授权仍需等确认。
-- **build**：`kelin-tdd` 红-绿-重构，修 bug 加 `kelin-guard`；每单元提交加当前宿主前缀，写 `build.md`。
-- **verify**：写 `verify.json`，`run-acceptance.mjs` 产出绑定工作树指纹的 `acceptance.json`；有本地 `verify-*` 时优先执行。任何失败回 build。
+- **build**：`kelin-tdd` 红-绿-重构，修 bug 加 `kelin-guard`；每单元提交加当前宿主前缀。
+- **verify**：写 `verify.json`，`run-acceptance.mjs` 产出绑定工作树指纹的 `acceptance.json`；有本地 `verify-*` 时优先执行，`light` 在 `verify → done` 前自动跑 `preflight.mjs --strict-gates --no-review`。任何失败回 build。
 - **review**：`kelin-review` 自审 + `gate-scan.mjs`；常态 2 轮、收敛可定点复验（最多 4 轮，二审起只核未关闭项、修复 diff 与直接回归），打转或要决策立刻停下由人拍板。
-- **refine**：`kelin-refine` 删多余代码与注释；改完必须重跑 verify。
+- **refine**：`kelin-refine` 删多余代码与注释；改动代码后须重跑 verify 刷新工作树指纹。
 - **ship**：`kelin-neat` 对齐文档 → `kelin-brief` 摘要 → `kelin-ship` 跑 `preflight` → `kelin-watch` 盯 CI。**部署不在这一步**。
 - **done**：只做 `kelin-reflect`；下一需求直接 `init` 会自动归档本轮记录。
 
@@ -118,6 +125,7 @@ node "$SKILL_DIR"/scripts/budget.mjs
 ```
 
 - 工程类子代理以 `maxAgents` 为硬上限（0 单干，1 单子代理，2 最多“1 写 1 读”）；纯只读轻量搜索（`kelin-deepsearch`，不含浏览器/构建/测试）单独按 `maxSearchAgents` 放宽至最多 **8 个**；均禁止嵌套子代理；
+- 派发单块窄任务子代理默认开全新独立子代理，按 [roles/worker.md](roles/worker.md) 约束边界与验收（独立审查/验证分别按 [roles/reviewer.md](roles/reviewer.md) 与 [roles/verifier.md](roles/verifier.md)）；
 - 不并行跑构建和测试，不并行开浏览器自动化与构建；读文件先定位再读区间（<=400 行）；Node 脚本配 `NODE_OPTIONS=--max-old-space-size=2048`。
 
 ## 质量、Token 与边界

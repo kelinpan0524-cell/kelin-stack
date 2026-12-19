@@ -65,15 +65,22 @@ test('all five hosts: missing or obsolete reviews stop delegation, suggestions p
   }
 });
 
-test('native writes check the plan independently of safety preferences and allow receipts', t => {
-  const {state, plan, hook, write} = fixture(t);
+test('native writes check the plan independently of safety preferences, exempt single-file low-risk light edits, and allow receipts', t => {
+  const {root, state, plan, hook, write} = fixture(t);
   for (const host of hosts.slice(1)) {
-    state('design','light');
+    rmSync(path.join(root, '.kelin', 'plan.md'), { force: true });
+    rmSync(path.join(root, '.kelin', 'plan-gate.json'), { force: true });
+    state('design','feature');
     assert.equal(hook(host,'src/main.js'),true,host);
     assert.equal(hook(host,'.kelin/plan-gate.json'),false,host);
+    state('intake','light');
+    assert.equal(hook(host,'src/main.js'),true,host);
     state('build','light');
+    assert.equal(hook(host,'src/main.js'),false,host);
+    assert.equal(hook(host,'src/auth.ts'),true,host);
     plan('P3');
     assert.equal(hook(host,'src/main.js'),false,host);
+    assert.equal(hook(host,'src/auth.ts'),false,host);
     write('plan.md','revised');
     assert.equal(hook(host,'src/main.js'),true,host);
     state('done','light');
@@ -100,6 +107,8 @@ test('post-design advancement and preflight revalidate plan, acceptance and revi
   assert.equal(receipt.ok,true);
   write('acceptance.json',receipt);
   assert.match(JSON.stringify(ship()),/review-missing/);
+  state('verify','light');
+  assert.equal(ship().ok,true);
   state('ship','light');
   assert.equal(ship().ok,true);
   writeFileSync(path.join(root,'app.js'),'changed');

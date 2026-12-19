@@ -36,6 +36,11 @@ const validatePlanGate = await loadOptional('kelin-plan/scripts/plan-gate.mjs', 
 const computeWorktreeFingerprint = await loadOptional('kelin-review/scripts/fingerprint.mjs', 'computeWorktreeFingerprint');
 const hasUnresolvedHighSeverity = await loadOptional('kelin-review/scripts/review-check.mjs', 'hasUnresolvedHighSeverity');
 const evaluateReviewReport = await loadOptional('kelin-review/scripts/review-check.mjs', 'evaluateReviewReport');
+const checkWorkflow = await loadOptional('kelin-plan/scripts/workflow.mjs', 'checkWorkflow');
+const workflowHasCrossModuleHint = await loadOptional('kelin-plan/scripts/workflow.mjs', 'hasCrossModuleHint');
+const workflowHasSubstantiveRisk = await loadOptional('kelin-plan/scripts/workflow.mjs', 'hasSubstantiveRisk');
+const hasCrossModuleHint = workflowHasCrossModuleHint ?? ((text) => /(跨模块|多模块|cross[- ]?module|架构重构)/i.test(String(text || '')));
+const hasSubstantiveRisk = workflowHasSubstantiveRisk ?? hasCrossModuleHint;
 
 const isGitRepo = (projectRoot) => spawnSync('git', ['-C', projectRoot, 'rev-parse', '--git-dir'], { encoding: 'utf8' }).status === 0;
 
@@ -95,15 +100,15 @@ export const PHASE_TABLE = {
     humanSummary: '每份计划开工前都要独立只读复审，优先用 Codex，非阻塞问题记录后放行',
   },
   build: {
-    required: () => ['build.md'],
+    required: () => [],
     activeSkills: (m) => (m === 'fix' ? ['kelin-tdd', 'kelin-guard', 'kelin-correctness'] : ['kelin-tdd', 'kelin-correctness', 'kelin-safety']),
     checks: () => ['unit-tests'],
     humanSummary: '测试先行做小步实现，修 bug 时顺带补上防再犯检查',
   },
   verify: {
     required: () => ['verify.json', 'acceptance.json'],
-    activeSkills: () => ['kelin-verify', 'kelin-verify-app', 'kelin-health'],
-    checks: () => ['run-acceptance.mjs', 'health-check.mjs'],
+    activeSkills: () => ['kelin-verify', 'kelin-verify-app'],
+    checks: (m) => (m === 'light' ? ['run-acceptance.mjs', 'preflight.mjs'] : ['run-acceptance.mjs']),
     humanSummary: '跑真机验收与本地验证脚本，拿到可核对的通过证据',
   },
   review: {
@@ -113,19 +118,19 @@ export const PHASE_TABLE = {
     humanSummary: '交付前自审和门禁扫描，确认无 P0/P1 问题并留指纹',
   },
   refine: {
-    required: () => ['refine.md'],
+    required: () => [],
     activeSkills: () => ['kelin-refine', 'kelin-neat'],
     checks: () => ['run-acceptance.mjs', 'neat-check.mjs'],
-    humanSummary: '精简多余代码和注释、对齐文档，改完再重跑一次验收',
+    humanSummary: '精简多余代码和注释、对齐文档，代码有改动才重跑验收',
   },
   ship: {
-    required: () => ['ship.md'],
+    required: () => [],
     activeSkills: () => ['kelin-neat', 'kelin-brief', 'kelin-ship', 'kelin-watch'],
     checks: () => ['preflight.mjs', 'neat-check.mjs'],
     humanSummary: '生成交付说明并跑合并前预检（默认不部署、不自行合入）',
   },
   reflect: {
-    required: () => ['reflect.md'],
+    required: () => [],
     activeSkills: () => ['kelin-reflect', 'kelin-decision-log'],
     checks: () => ['decision-check.mjs'],
     humanSummary: '沉淀稳定结论与关键决策，便于下次直接续跑',
@@ -143,7 +148,7 @@ export const PHASES_BY_MODE = {
   fix: ['intake', 'map', 'design', 'build', 'verify', 'review', 'refine', 'ship', 'reflect', 'done'],
   legacy: ['intake', 'map', 'design', 'build', 'verify', 'review', 'refine', 'ship', 'reflect', 'done'],
   audit: ['intake', 'map', 'audit', 'reflect', 'done'],
-  light: ['intake', 'design', 'build', 'verify', 'ship', 'reflect', 'done'],
+  light: ['intake', 'build', 'verify', 'done'],
   investigate: ['intake', 'investigate', 'done'],
   prototype: ['intake', 'prototype', 'done'],
   resume: ['intake', 'handoff', 'done'],
@@ -169,6 +174,11 @@ export function phaseMeta(phase, currentMode = 'feature') {
 export function resolvePhase(currentMode, currentPhase) {
   if (currentMode === 'audit' && !PHASES_BY_MODE.audit.includes(currentPhase)) {
     return currentPhase === 'ship' ? 'reflect' : 'audit';
+  }
+  if (currentMode === 'light' && !PHASES_BY_MODE.light.includes(currentPhase)) {
+    if (currentPhase === 'design') return 'build';
+    if (currentPhase === 'ship') return 'verify';
+    if (currentPhase === 'reflect') return 'done';
   }
   return currentPhase;
 }
@@ -225,8 +235,6 @@ const writeStateSafe = (root, stateFile, state) => {
     process.exit(1);
   }
 };
-
-const hasCrossModuleHint = (text) => /(跨模块|多模块|cross[- ]?module|架构重构)/i.test(String(text || ''));
 
 const findVerifySkillsInRoot = (projectRoot) => {
   const found = [];
@@ -352,9 +360,15 @@ export function routeTask(task, projectRoot = process.cwd(), host = '') {
     playbook = 'fix';
     reason = '修 bug 或异常回归，走复现测试 + 防再犯加固链路';
   } else if (/(改个文案|改一行|单个文件|typo|错别字|小修|样式微调|\blight\b)/i.test(text)) {
-    mode = 'light';
-    playbook = 'light';
-    reason = '局部小改动，走轻量化规划与快速验证链路';
+    if (hasSubstantiveRisk(text)) {
+      mode = 'feature';
+      playbook = 'feature';
+      reason = '涉及跨模块/多文件/权限/数据或高风险路径，自动升级标准规划与独立复审流程';
+    } else {
+      mode = 'light';
+      playbook = 'light';
+      reason = '单文件低风险小改动，免计划快速修改并走验收与交付预检';
+    }
   }
 
   if (mode === 'setup') {
@@ -671,7 +685,35 @@ const loadState = (root, stateFile, { migrate = false } = {}) => {
 const checkAcceptance = await loadOptional('kelin-review/scripts/acceptance.mjs', 'checkAcceptance')
   ?? ((_receipt, _spec, missing) => missing.push('acceptance.json (validator unavailable)'));
 const activeWriter = await loadOptional('kelin-delegate/scripts/agy-jobs.mjs', 'activeWriter');
-const checkWorkflow = await loadOptional('kelin-plan/scripts/workflow.mjs', 'checkWorkflow');
+
+const runPreflightGate = (root, mode, missing) => {
+  if (!isGitRepo(root)) return;
+  const preflightScript = path.resolve(SKILLS_DIR, 'kelin-ship', 'scripts', 'preflight.mjs');
+  if (!existsSync(preflightScript)) {
+    missing.push('preflight.mjs (unavailable)');
+    return;
+  }
+  const preflightArgs = [
+    preflightScript,
+    '--root',
+    root,
+    '--strict-gates',
+    mode === 'light' ? '--no-review' : '--require-review',
+  ];
+  const pre = spawnSync(process.execPath, preflightArgs, { cwd: root, encoding: 'utf8' });
+  let prePayload = null;
+  try {
+    prePayload = pre.stdout ? JSON.parse(pre.stdout) : null;
+  } catch {
+    prePayload = null;
+  }
+  if (pre.error || !prePayload || pre.status !== 0) {
+    const detail = Array.isArray(prePayload?.findings) && prePayload.findings.length
+      ? prePayload.findings.map((f) => `${f.code}: ${f.detail}`).join('; ')
+      : (pre.stderr || `exit ${pre.status}`).trim().slice(0, 160);
+    missing.push(`preflight (${detail})`);
+  }
+};
 
 const inspect = (root, dir, state) => {
   const files = required(state.phase, state.mode).map((file) => ({ file, exists: existsSync(path.join(dir, file)) }));
@@ -777,11 +819,6 @@ const inspect = (root, dir, state) => {
       }
     }
   }
-  if (state.phase === 'build' && !missing.length) {
-    if (!readFileSync(path.join(dir, 'build.md'), 'utf8').trim()) {
-      missing.push('build.md (empty)');
-    }
-  }
   if (state.phase === 'verify' && !missing.length) {
     checkAcceptance(acceptanceFile, verifyFile, missing, root);
     // 覆盖闸门独立于验收回执：map-check --write 落下的改动 feature 必须被 verify.json
@@ -826,6 +863,9 @@ const inspect = (root, dir, state) => {
           }
         }
       }
+    }
+    if (state.mode === 'light' && !missing.length) {
+      runPreflightGate(root, state.mode, missing);
     }
   }
   const validateReviewGate = (beforeShip) => {
@@ -881,19 +921,10 @@ const inspect = (root, dir, state) => {
     validateReviewGate(false);
   }
   if (state.phase === 'refine') {
-    const refineFile = path.join(dir, 'refine.md');
-    if (!existsSync(refineFile) || !readFileSync(refineFile, 'utf8').trim()) missing.push('refine.md (missing or empty)');
     if (!existsSync(acceptanceFile)) missing.push('acceptance.json (missing)');
-    else if (existsSync(refineFile) && statSync(acceptanceFile).mtimeMs < statSync(refineFile).mtimeMs) {
-      missing.push('acceptance.json (rerun after refine)');
-    } else {
-      checkAcceptance(acceptanceFile, verifyFile, missing, root);
-    }
+    else checkAcceptance(acceptanceFile, verifyFile, missing, root);
   }
   if (state.phase === 'ship') {
-    if (!existsSync(path.join(dir, 'ship.md')) || !readFileSync(path.join(dir, 'ship.md'), 'utf8').trim()) {
-      missing.push('ship.md (missing or empty)');
-    }
     if (!existsSync(acceptanceFile)) {
       if (!missing.includes('acceptance.json (missing)')) missing.push('acceptance.json (missing)');
     } else {
@@ -902,38 +933,7 @@ const inspect = (root, dir, state) => {
     if (state.mode !== 'light') {
       validateReviewGate(true);
     }
-    if (isGitRepo(root)) {
-      const preflightScript = path.resolve(SKILLS_DIR, 'kelin-ship', 'scripts', 'preflight.mjs');
-      if (!existsSync(preflightScript)) {
-        missing.push('preflight.mjs (unavailable)');
-      } else {
-        const preflightArgs = [
-          preflightScript,
-          '--root',
-          root,
-          '--strict-gates',
-          state.mode === 'light' ? '--no-review' : '--require-review',
-        ];
-        const pre = spawnSync(process.execPath, preflightArgs, { cwd: root, encoding: 'utf8' });
-        let prePayload = null;
-        try {
-          prePayload = pre.stdout ? JSON.parse(pre.stdout) : null;
-        } catch {
-          prePayload = null;
-        }
-        if (pre.error || !prePayload || pre.status !== 0) {
-          const detail = Array.isArray(prePayload?.findings) && prePayload.findings.length
-            ? prePayload.findings.map((f) => `${f.code}: ${f.detail}`).join('; ')
-            : (pre.stderr || `exit ${pre.status}`).trim().slice(0, 160);
-          missing.push(`preflight (${detail})`);
-        }
-      }
-    }
-  }
-  if (state.phase === 'reflect' && !missing.length) {
-    if (!readFileSync(path.join(dir, 'reflect.md'), 'utf8').trim()) {
-      missing.push('reflect.md (empty)');
-    }
+    runPreflightGate(root, state.mode, missing);
   }
   return { files, missing, ready: missing.length === 0 };
 };
@@ -984,6 +984,10 @@ function main(argv = process.argv.slice(2)) {
       console.error(`--mode must be one of ${MODES.join(', ')}`);
       process.exit(2);
     }
+    if (mode === 'light' && (argv.includes('--cross-module') || hasSubstantiveRisk(taskArg))) {
+      console.error('light mode only allows single-file low-risk edits; use --mode feature for cross-module or high-risk changes');
+      process.exit(2);
+    }
     try {
       assertSafeWriteTarget(root, dir);
       assertSafeWriteTarget(root, stateFile);
@@ -997,7 +1001,7 @@ function main(argv = process.argv.slice(2)) {
     if (existsSync(stateFile)) {
       const parsedExisting = parseJsonSafe(readFileSync(stateFile, 'utf8'));
       const existing = parsedExisting.ok ? parsedExisting.value : null;
-      if (existing && existing.phase === 'done') {
+      if (existing && resolvePhase(existing.mode, existing.phase) === 'done') {
         const stamp = new Date().toISOString().replace(/[:.]/g, '-');
         const historyDir = path.join(dir, 'history');
         const archiveDir = path.join(historyDir, `${stamp}-${existing.mode || 'run'}`);

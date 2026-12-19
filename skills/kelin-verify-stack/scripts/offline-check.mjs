@@ -3,10 +3,18 @@ import { existsSync, statSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { parseFrontmatter, validateRegistry } from './core.mjs';
+import { syncOpenAiYaml } from '../../kelin-docs/scripts/sync-openai-yaml.mjs';
 
-const root = path.resolve(import.meta.dirname, '..', '..', '..');
+const args = process.argv.slice(2);
+const rootIndex = args.indexOf('--root');
+const root = rootIndex >= 0 && args[rootIndex + 1]
+  ? path.resolve(args[rootIndex + 1])
+  : path.resolve(import.meta.dirname, '..', '..', '..');
 const problems = [];
 const fail = (message) => problems.push(message);
+
+const ROLE_FILES = ['worker.md', 'reviewer.md', 'verifier.md'];
+const HARDCODED_MODEL_RE = /\b(?:claude-(?:opus|sonnet|haiku|3|4)[a-z0-9._-]*|gpt-(?:4|5|6)[a-z0-9._-]*|o[134]-(?:mini|preview|pro)\b|gemini-(?:1|2|3|4)[a-z0-9._-]*|deepseek-(?:r1|v3|chat|coder)[a-z0-9._-]*)\b/i;
 
 const manifests = ['.antigravity-plugin/plugin.json', '.codebuddy-plugin/plugin.json', '.zcode-plugin/plugin.json', '.claude-plugin/plugin.json', '.cursor-plugin/plugin.json']
   .filter((rel) => existsSync(path.join(root, rel)));
@@ -165,13 +173,39 @@ for (const name of skills) {
 
 const agentsDir = path.join(root, 'agents');
 if (existsSync(agentsDir)) {
-  for (const file of await readdir(agentsDir)) {
-    if (!file.endsWith('.md')) continue;
-    const parsed = parseFrontmatter(await readFile(path.join(agentsDir, file), 'utf8'));
-    if (!parsed.data.name) fail(`agents/${file}: missing name`);
-    if (!parsed.data.description) fail(`agents/${file}: missing description`);
+  fail('agents/: root agents directory must not exist (roles live in skills/kelin-mode/roles/)');
+}
+
+const rolesDir = path.join(skillsDir, 'kelin-mode', 'roles');
+for (const roleFile of ROLE_FILES) {
+  const full = path.join(rolesDir, roleFile);
+  if (!existsSync(full)) {
+    fail(`skills/kelin-mode/roles/${roleFile}: missing role card`);
+    continue;
+  }
+  const rawRole = await readFile(full, 'utf8');
+  const parsed = parseFrontmatter(rawRole);
+  if (!parsed.data.name) fail(`skills/kelin-mode/roles/${roleFile}: missing name`);
+  if (!parsed.data.description) fail(`skills/kelin-mode/roles/${roleFile}: missing description`);
+  if (!parsed.body.trim()) fail(`skills/kelin-mode/roles/${roleFile}: empty body`);
+  if (parsed.data.model && parsed.data.model !== 'inherit') {
+    fail(`skills/kelin-mode/roles/${roleFile}: hardcoded frontmatter model ${parsed.data.model}`);
+  }
+  const modelMatch = HARDCODED_MODEL_RE.exec(rawRole);
+  if (modelMatch) {
+    fail(`skills/kelin-mode/roles/${roleFile}: hardcoded model slug ${modelMatch[0]}`);
+  }
+  for (const found of parsed.body.matchAll(/\]\(([^)]+)\)/g)) {
+    const target = found[1].split('#')[0].trim();
+    if (!target || /^(https?:|mailto:)/.test(target)) continue;
+    if (!existsSync(path.resolve(rolesDir, target))) {
+      fail(`skills/kelin-mode/roles/${roleFile}: broken link ${target}`);
+    }
   }
 }
+
+const visibility = syncOpenAiYaml(root, { check: true });
+for (const entry of visibility.problems) fail(`visibility: ${entry}`);
 
 try {
   validateRegistry(JSON.parse(await readFile(path.join(skillsDir, 'kelin-verify-stack', 'features', 'registry.json'), 'utf8')));

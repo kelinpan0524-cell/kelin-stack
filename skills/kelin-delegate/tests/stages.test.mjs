@@ -36,8 +36,11 @@ test('first use asks once, preserves old roles, edits one stage live and resets 
   assert.equal(preview.stages.review.runner, 'antigravity');
   assert.equal(preview.stages['plan-review'].runner, 'codex');
   config(['accept']);
-  assert.equal(call('mode', ['init', '--mode', 'light']).askStagePreferences, false);
+  assert.equal(call('mode', ['init', '--mode', 'feature']).askStagePreferences, false);
+  assert.equal(call('mode', ['advance']).phase, 'map');
+  writeFileSync(path.join(root, '.kelin', 'scope.md'), 'src/a.mjs\n');
   const design = call('mode', ['advance']);
+  assert.equal(design.phase, 'design');
   assert.equal(design.assignment.runner, 'host');
   assert.equal(design.planReview.runner, 'codex');
   assert.equal(call('mode', ['route', '--task', '只读调研原理，不改代码']).planReview, undefined);
