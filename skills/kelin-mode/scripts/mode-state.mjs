@@ -9,7 +9,7 @@ export const WORKFLOW_MARKER = '<!-- kelin:workflow:start -->';
 export const VALID_HOSTS = new Set(['antigravity', 'codex', 'zcode', 'workbuddy', 'hermes']);
 export const RUN_ARTIFACTS = [
   'scope.md', 'feature-map.json', 'audit.md', 'goal.md', 'plan.md', 'plan-gate.json',
-  'build.md', 'verify.json', 'acceptance.json', 'review.md', 'review.json', 'refine.md',
+  'build.md', 'verify.json', 'acceptance.json', 'review-gate.json', 'review.md', 'review.json', 'refine.md',
   'ship.md', 'reflect.md', 'investigation.md', 'prototype.md', 'handoff.md', 'babysit.md',
   'changed-features.json',
 ];
@@ -31,6 +31,7 @@ const validateAuditReport = await loadOptional('kelin-audit/scripts/audit-check.
 const validatePlanMarkdown = await loadOptional('kelin-plan/scripts/check-plan.mjs', 'validatePlanMarkdown');
 const validatePlanGate = await loadOptional('kelin-plan/scripts/plan-gate.mjs', 'validatePlanGate');
 const computeWorktreeFingerprint = await loadOptional('kelin-review/scripts/fingerprint.mjs', 'computeWorktreeFingerprint');
+const checkReviewGateSpec = await loadOptional('kelin-review/scripts/review-gate.mjs', 'validateReviewGate');
 const hasUnresolvedHighSeverity = await loadOptional('kelin-review/scripts/review-check.mjs', 'hasUnresolvedHighSeverity');
 const evaluateReviewReport = await loadOptional('kelin-review/scripts/review-check.mjs', 'evaluateReviewReport');
 const checkWorkflow = await loadOptional('kelin-plan/scripts/workflow.mjs', 'checkWorkflow');
@@ -112,7 +113,7 @@ export const PHASE_TABLE = {
     humanSummary: '跑真机验收与本地验证脚本，拿到可核对的通过证据',
   },
   review: {
-    required: () => ['review.md'],
+    required: () => ['review-gate.json'],
     activeSkills: () => ['kelin-review', 'kelin-ui'],
     checks: () => ['gate-scan.mjs', 'review-check.mjs'],
     humanSummary: '交付前自审和门禁扫描，确认无 P0/P1 问题并留指纹',
@@ -316,37 +317,86 @@ const checkChangedFeatures = (dir, verifyFile, missing) => {
   if (uncovered.length) missing.push(`changed-features.json (features without non-skipped verify.json coverage: ${asciiClamp(uncovered.join(', '))})`);
 };
 
-const validateReviewGate = (root, dir, missing, beforeShip) => {
-  const reviewPath = path.join(dir, 'review.md');
-  if (!existsSync(reviewPath)) { if (beforeShip) missing.push('review.md (missing before ship)'); return; }
-  const reviewRaw = readFileSync(reviewPath, 'utf8');
-  if (!hasUnresolvedHighSeverity || !evaluateReviewReport) return missing.push('review.md (kelin-review validator unavailable)');
-  if (hasUnresolvedHighSeverity(reviewRaw)) {
-    return missing.push(beforeShip
-      ? 'review.md (unresolved P0/P1 findings before ship)'
-      : 'review.md (unresolved P0/P1 findings must be resolved before leaving review)');
-  }
-  const reportEval = evaluateReviewReport(reviewRaw);
-  if (!reportEval.ok) return missing.push(`review.md (${reportEval.reason}: add frontmatter verdict: clean|findings with notes or trailing CLEAN/FINDINGS)`);
+const isSafeExistingFile = (baseReal, targetPath) => {
+  try {
+    const abs = path.resolve(targetPath);
+    if (abs === baseReal) return false;
+    assertSafeWriteTarget(baseReal, abs);
+    const st = lstatSync(abs, { throwIfNoEntry: false });
+    return Boolean(st && !st.isSymbolicLink() && st.isFile());
+  } catch { return false; }
+};
+
+const verifyStamp = (root, dir, missing, beforeShip, checkFn, cachedWt = null) => {
   if (!isGitRepo(root)) return;
   if (!computeWorktreeFingerprint) return missing.push('review.json (fingerprint helper unavailable in Git repo)');
-  const wt = computeWorktreeFingerprint(root);
+  const wt = cachedWt || computeWorktreeFingerprint(root);
   if (!wt.isGit) return;
   const stampFile = path.join(dir, 'review.json');
   if (!existsSync(stampFile)) return missing.push(beforeShip ? 'review.json (stale before ship)' : 'review.json (missing: run review-check.mjs --write)');
-  const parsedStamp = parseJsonSafe(readFileSync(stampFile, 'utf8'));
-  const expectedHash = createHash('sha256').update(reviewRaw).digest('hex');
-  if (!parsedStamp.ok || parsedStamp.value?.fingerprint !== wt.fingerprint) {
-    missing.push(beforeShip ? 'review.json (stale before ship)' : 'review.json (stale: rerun review-check.mjs --write)');
-  } else if (parsedStamp.value?.verdict === 'blocked') {
-    missing.push(beforeShip ? 'review.json (verdict is blocked before ship)' : 'review.json (verdict is blocked: resolve P0/P1 and rerun review-check.mjs --write)');
-  } else if (parsedStamp.value?.reportHash !== expectedHash) {
-    missing.push(beforeShip ? 'review.json (stale: review.md changed before ship)' : 'review.json (stale: review.md changed since review-check.mjs --write)');
+  const parsed = parseJsonSafe(readFileSync(stampFile, 'utf8'));
+  const stamp = parsed.ok && parsed.value && typeof parsed.value === 'object' ? parsed.value : null;
+  if (!stamp || stamp.fingerprint !== wt.fingerprint) return missing.push(beforeShip ? 'review.json (stale before ship)' : 'review.json (stale: rerun review-check.mjs --write)');
+  if (stamp.verdict === 'blocked') return missing.push(beforeShip ? 'review.json (verdict is blocked before ship)' : 'review.json (verdict is blocked: resolve P0/P1 and rerun review-check.mjs --write)');
+  checkFn(stamp);
+};
+
+const validateReviewGate = (root, dir, missing, beforeShip) => {
+  const rootReal = realpathSync(root);
+  const gatePath = path.join(rootReal, '.kelin', 'review-gate.json');
+  const suffix = beforeShip ? ' before ship' : '';
+  if (lstatSync(gatePath, { throwIfNoEntry: false })) {
+    const wt = isGitRepo(root) && computeWorktreeFingerprint ? computeWorktreeFingerprint(root) : null;
+    const repoReal = wt?.isGit ? realpathSync(wt.repo) : rootReal;
+    if (!isSafeExistingFile(repoReal, gatePath)) return missing.push('review-gate.json (unsafe symlink or non-file)');
+    if (!checkReviewGateSpec) return missing.push('review-gate.json (kelin-review validator unavailable)');
+    const gateRaw = readFileSync(gatePath, 'utf8');
+    const parsedGate = parseJsonSafe(gateRaw);
+    if (!parsedGate.ok) return missing.push(`review-gate.json (invalid JSON: ${asciiClamp(parsedGate.error)})`);
+    const checked = checkReviewGateSpec(parsedGate.value);
+    if (!checked.ok) return missing.push(`review-gate.json (${asciiClamp(checked.problems.map((p) => `${p.code}: ${p.detail}`).join('; '))}${suffix})`);
+    const namedReport = typeof parsedGate.value?.report === 'string' && parsedGate.value.report.trim() ? parsedGate.value.report.trim() : '';
+    if (namedReport && !isSafeExistingFile(repoReal, path.resolve(rootReal, namedReport))) {
+      return missing.push(`review-gate.json (missing or unsafe report: ${asciiClamp(namedReport)})`);
+    }
+    const expectedGateHash = createHash('sha256').update(gateRaw).digest('hex');
+    return verifyStamp(root, dir, missing, beforeShip, (stamp) => {
+      if (stamp.sourceKind !== 'json-gate' || stamp.gateHash !== expectedGateHash) {
+        return missing.push(`review.json (stale: review-gate.json changed${beforeShip ? ' before ship' : ' since review-check.mjs --write'})`);
+      }
+      if (stamp.reportHash) {
+        const reportAbs = stamp.reportFile ? path.resolve(repoReal, stamp.reportFile) : path.join(rootReal, '.kelin', 'review.md');
+        if (!isSafeExistingFile(repoReal, reportAbs) || createHash('sha256').update(readFileSync(reportAbs, 'utf8')).digest('hex') !== stamp.reportHash) {
+          missing.push(`review.json (stale: companion report changed${beforeShip ? ' before ship' : ' since review-check.mjs --write'})`);
+        }
+      } else if (namedReport) {
+        missing.push(beforeShip ? 'review.json (stale: named report unbound before ship)' : 'review.json (stale: rerun review-check.mjs --write to bind report)');
+      }
+    }, wt);
   }
+  const reviewPath = path.join(dir, 'review.md');
+  if (!existsSync(reviewPath)) { if (beforeShip) missing.push('review-gate.json (missing before ship)'); return; }
+  const reviewRaw = readFileSync(reviewPath, 'utf8');
+  if (!hasUnresolvedHighSeverity || !evaluateReviewReport) return missing.push('review.md (kelin-review validator unavailable)');
+  if (hasUnresolvedHighSeverity(reviewRaw)) return missing.push(beforeShip ? 'review.md (unresolved P0/P1 findings before ship)' : 'review.md (unresolved P0/P1 findings must be resolved before leaving review)');
+  const reportEval = evaluateReviewReport(reviewRaw);
+  if (!reportEval.ok) return missing.push(`review.md (${reportEval.reason}: add frontmatter verdict: clean|findings with notes or trailing CLEAN/FINDINGS)`);
+  const expectedHash = createHash('sha256').update(reviewRaw).digest('hex');
+  verifyStamp(root, dir, missing, beforeShip, (stamp) => {
+    if (stamp.sourceKind === 'json-gate') missing.push(`review.json (stale: stamped review-gate.json missing${suffix})`);
+    else if (stamp.reportHash !== expectedHash) missing.push(`review.json (stale: review.md changed${beforeShip ? ' before ship' : ' since review-check.mjs --write'})`);
+  });
 };
 
 export const inspect = (root, dir, state) => {
-  const files = required(state.phase, state.mode).map((file) => ({ file, exists: existsSync(path.join(dir, file)) }));
+  const files = required(state.phase, state.mode).map((file) => {
+    if (state.phase === 'review' && file === 'review-gate.json') {
+      const hasGate = Boolean(lstatSync(path.join(dir, 'review-gate.json'), { throwIfNoEntry: false }));
+      const hasLegacy = existsSync(path.join(dir, 'review.md'));
+      return { file: !hasGate && hasLegacy ? 'review.md' : 'review-gate.json', exists: hasGate || hasLegacy };
+    }
+    return { file, exists: existsSync(path.join(dir, file)) };
+  });
   const missing = files.filter((entry) => !entry.exists).map((entry) => entry.file);
   if (['build', 'verify', 'review', 'refine', 'ship'].includes(state.phase)) {
     const check = checkWorkflow?.(root);

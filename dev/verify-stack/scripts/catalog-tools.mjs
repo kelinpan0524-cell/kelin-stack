@@ -428,6 +428,25 @@ export async function checkTools(ctx) {
     assertions.push(assertion('kelin-plan:gate-pending', pending.code === 1 && pending.stdout.includes('unresolved'), `exit ${pending.code}`));
     rows.push({ tool: 'kelin-plan/scripts/plan-gate.mjs', resolvedExit: resolved.code, pendingExit: pending.code });
   }
+  const kelinReviewGate = path.join(ctx.pluginRoot, 'skills/kelin-review/scripts/review-gate.mjs');
+  if (existsSync(kelinReviewGate)) {
+    const gateFile = path.join(ctx.tempDir, 'review-gate.json');
+    const base = {
+      verdict: 'findings',
+      intent: 'verify review gate',
+      reviewers: [{ name: 'codex', status: 'ok', model: null }],
+      findings: [{ id: 'F1', severity: 'P2', file: 'a.mjs', line: 1, summary: 'minor', trigger: null, impact: null, suggestion: null, status: 'open', resolution: null }],
+      checked: ['tests'],
+      report: null,
+    };
+    await writeFile(gateFile, JSON.stringify(base));
+    const clean = await run(process.execPath, [kelinReviewGate, gateFile], { timeoutMs: 30_000 });
+    await writeFile(gateFile, JSON.stringify({ ...base, findings: [{ ...base.findings[0], severity: 'P1' }] }));
+    const blocked = await run(process.execPath, [kelinReviewGate, gateFile], { timeoutMs: 30_000 });
+    assertions.push(assertion('kelin-review:gate-clean', clean.code === 0, `exit ${clean.code}`));
+    assertions.push(assertion('kelin-review:gate-blocked', blocked.code === 1 && blocked.stdout.includes('blocking-finding'), `exit ${blocked.code}`));
+    rows.push({ tool: 'kelin-review/scripts/review-gate.mjs', cleanExit: clean.code, blockedExit: blocked.code });
+  }
   const kelinPolicy = path.join(ctx.pluginRoot, 'skills/kelin-mode/scripts/policy-check.mjs');
   const policyFile = path.join(ctx.pluginRoot, 'kelin-policy.json');
   if (existsSync(kelinPolicy) && existsSync(policyFile)) {

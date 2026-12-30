@@ -208,6 +208,7 @@ function local(chosen, args, sha, version) {
     const base = 'skills/' + name;
     const scripts = join(repo, base, 'scripts');
     const roles = join(repo, base, 'roles');
+    const schemas = join(repo, base, 'schemas');
     const openaiYaml = join(repo, base, 'agents', 'openai.yaml');
     return [
       base + '/SKILL.md',
@@ -215,6 +216,8 @@ function local(chosen, args, sha, version) {
         ? readdirSync(scripts).filter(f => f.endsWith('.mjs')).map(f => base + '/scripts/' + f) : []),
       ...(existsSync(roles)
         ? readdirSync(roles).filter(f => f.endsWith('.md')).map(f => base + '/roles/' + f) : []),
+      ...(existsSync(schemas)
+        ? readdirSync(schemas).filter(f => f.endsWith('.json')).map(f => base + '/schemas/' + f) : []),
       ...(existsSync(openaiYaml) ? [base + '/agents/openai.yaml'] : []),
     ];
   });
