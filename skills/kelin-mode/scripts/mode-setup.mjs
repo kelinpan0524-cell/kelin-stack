@@ -194,7 +194,19 @@ export function runSetup({ root = process.cwd(), host = '', apply = false, withV
   const safetyEnv = (process.env.KELIN_SAFETY || '').trim().toLowerCase();
   const safetyFile = path.join(homedir(), '.kelin', 'safety.mode');
   const safetyVal = safetyEnv || (existsSync(safetyFile) ? readFileSync(safetyFile, 'utf8').trim().toLowerCase() : '');
-  pushCheck('safety', safetyVal || 'off', `PreToolUse 安全模式=${safetyVal || 'off'}（默认仅提示；strict 为强拦）`);
+  const safetyMode = safetyVal || 'off';
+  const safetyEnableCmd = safetyEnv === 'off'
+    ? 'unset KELIN_SAFETY && mkdir -p ~/.kelin && echo relaxed > ~/.kelin/safety.mode'
+    : 'mkdir -p ~/.kelin && echo relaxed > ~/.kelin/safety.mode';
+  const safetyDormant = safetyMode === 'off';
+  pushCheck(
+    'safety',
+    safetyMode,
+    safetyDormant
+      ? `PreToolUse 安全模式=off（当前休眠，未拦截高危命令；可选启用 relaxed 拦灾难级、放行普通高危，strict 拦灾难级并提示确认高危：${safetyEnableCmd}）`
+      : `PreToolUse 安全模式=${safetyMode}（relaxed 拦灾难级、放行普通高危，strict 拦灾难级并提示确认高危；设 off 可关闭）`,
+    safetyDormant ? { enableCommand: safetyEnableCmd } : {},
+  );
 
   const delegateFile = path.join(homedir(), '.kelin', 'delegate.json');
   pushCheck('delegate', existsSync(delegateFile) ? 'ready' : 'optional', existsSync(delegateFile) ? '已配置 ~/.kelin/delegate.json 审查委托' : '未配置 ~/.kelin/delegate.json（可选）');
@@ -207,6 +219,7 @@ export function runSetup({ root = process.cwd(), host = '', apply = false, withV
   const applyCommand = applyArgs ? modeCmd(applyArgs) : null;
   if (applyCommand) nextSteps.push(`确认无误后执行：${applyCommand}`);
   if (!existingVerify.length && !withVerifyApp) nextSteps.push('需要一键生成项目验收手册时可附带 --with-verify-app');
+  if (safetyDormant) nextSteps.push(`可选启用高危命令防护（默认休眠）：${safetyEnableCmd}`);
   const routeSample = modeCmd(['route', '--task', '你的需求', '--root', dirRoot]);
   nextSteps.push(`开始做任务前，直接描述你的目标或运行：${routeSample}`);
 

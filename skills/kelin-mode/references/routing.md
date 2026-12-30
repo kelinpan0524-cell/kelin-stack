@@ -7,7 +7,7 @@ SessionStart 会把这份路由注入会话。用户不需要点名 skill；按�
 | 阶段 | 默认调用 | 什么时候加/跳过 |
 | --- | --- | --- |
 | intake | `kelin-agents`（AGENTS.md 缺失/超长，含去散文/no-prose 规则转检查清理）、`kelin-mode init` | 高风险/动数据先停 |
-| map | `kelin-map`；小改只写 `scope.md` | 单文件小修跳过 |
+| map | `legacy`/`audit` 用 `kelin-map` 建 `feature-map.json`；`feature`/`fix` 的 `scope.md` 可选（影响面并入 `plan.md`） | `feature`/`fix` 可用 `mode.mjs advance --to design` 连进；单文件小修走 `light` 跳过 |
 | design | `kelin-plan`（目标契约、影响面、跨模块双候选设计草图）；产品类加 `kelin-product`；有性能目标加 `kelin-benchmark` 预算 | 每份计划按 `kelin-delegate` 的 `plan-review` 独立复审，非阻塞建议放行 |
 | build | `kelin-correctness`（红-绿-重构、边界矩阵与根因定位）；修 bug 加 `kelin-guard`；高风险改动先 `kelin-safety` 冻结范围 | 不并行跑构建和测试 |
 | verify | `kelin-verify`；项目有 `.agents/skills/verify-*`（或宿主目录 `verify-*`）时优先 `kelin-verify-app` 生成的本地 skill；有性能数字加 `kelin-benchmark`；`light` 在 `verify → done` 自动跑 `preflight.mjs --strict-gates --no-review` | 任何一条失败回 build（`dev/health.mjs` 仅限 `kelin-stack` 本仓自检） |
@@ -20,6 +20,7 @@ SessionStart 会把这份路由注入会话。用户不需要点名 skill；按�
 
 - 每个会话 SessionStart 注入版本、当前 mode/phase、本阶段配套 skill（`activeSkills`）、项目接入状态、本地 verify skill、冻结状态和安全钩子。
 - 有 `.kelin/state.json` 且未到 `done` 就续跑；若上一轮已 `done`，再次 `init` 会自动归档到 `.kelin/history/`。
+- **有界多步推进**：`mode.mjs advance --to design`（仅 `feature`/`fix` 经无门禁 `intake → map → design`）与 `reflect` 阶段的 `advance --to done` 均逐阶段跑 `inspect()` 并写历史；所有带门禁阶段（`design`/`build`/`verify`/`review`/`refine`/`ship`、`legacy`/`audit` 的 `map` 及轻量剧本阶段）均禁止用 `--to` 跳过。
 - 说“kelin mode setup”或首次接入仓库时，先预览 `setup --root .`，确认后再 `--apply`（可选 `--with-verify-app` / `--with-precommit`）。
 - 说“kelin mode”或任意任务描述时，先跑 `route --task "<需求>" --root .` 自动判定 9 条剧本路线（5 条工程主轨道 `feature`/`fix`/`legacy`/`audit`/`light` + 4 条轻量剧本 `investigate`/`prototype`/`resume`/`babysit`）、是否只读（`readOnly`）、是否需要 `kelin-grill` 先问透、以及条件 companion（`kelin-product`/`kelin-ui`/`kelin-deepsearch`/`kelin-multirepo`/`kelin-benchmark`）。四条轻量剧本细则见 [playbooks.md](playbooks.md)。
 - **只读硬护栏**：凡明确要求只读（“只读/只看/别改代码/不改文件/read-only/without modifying”）且非全仓 `audit` 的任务，一律路由到 `investigate`（`readOnly: true`），不串联 `setup` 写入，绝不送进开发建分支流程。

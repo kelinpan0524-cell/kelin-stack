@@ -176,17 +176,24 @@ export async function checkTools(ctx) {
     const repo = path.join(ctx.tempDir, 'mode-repo');
     await mkdir(repo, { recursive: true });
     const init = await run(process.execPath, [kelinMode, 'init', '--mode', 'feature', '--root', repo], { timeoutMs: 30_000 });
-    const enterMap = await run(process.execPath, [kelinMode, 'advance', '--root', repo], { timeoutMs: 30_000 });
-    const blocked = await run(process.execPath, [kelinMode, 'advance', '--root', repo], { timeoutMs: 30_000 });
-    await writeFile(path.join(repo, '.kelin', 'scope.md'), '影响文件：src/a.ts\n');
-    const unblocked = await run(process.execPath, [kelinMode, 'advance', '--root', repo], { timeoutMs: 30_000 });
+    const enterDesign = await run(process.execPath, [kelinMode, 'advance', '--to', 'design', '--root', repo], { timeoutMs: 30_000 });
+    const blockedDesign = await run(process.execPath, [kelinMode, 'advance', '--root', repo], { timeoutMs: 30_000 });
     const status = await run(process.execPath, [kelinMode, 'status', '--root', repo], { timeoutMs: 30_000 });
+    const legacyRepo = path.join(ctx.tempDir, 'mode-legacy-repo');
+    await mkdir(path.join(legacyRepo, 'src'), { recursive: true });
+    await writeFile(path.join(legacyRepo, 'src/a.ts'), 'export const a = 1;\n');
+    await run(process.execPath, [kelinMode, 'init', '--mode', 'legacy', '--root', legacyRepo], { timeoutMs: 30_000 });
+    const enterLegacyMap = await run(process.execPath, [kelinMode, 'advance', '--root', legacyRepo], { timeoutMs: 30_000 });
+    const blocked = await run(process.execPath, [kelinMode, 'advance', '--root', legacyRepo], { timeoutMs: 30_000 });
+    await writeFile(path.join(legacyRepo, '.kelin', 'feature-map.json'), JSON.stringify({ roots: ['src'], owners: [{ pattern: 'src/**', feature: 'unit', verify: 'node --test' }], nonRuntime: [] }));
+    const unblocked = await run(process.execPath, [kelinMode, 'advance', '--root', legacyRepo], { timeoutMs: 30_000 });
     assertions.push(assertion('kelin-mode:init', init.code === 0 && init.stdout.includes('"phase": "intake"'), `exit ${init.code}`));
-    assertions.push(assertion('kelin-mode:advance-intake', enterMap.code === 0 && enterMap.stdout.includes('"phase": "map"'), `exit ${enterMap.code}`));
-    assertions.push(assertion('kelin-mode:blocks-missing', blocked.code === 1 && blocked.stdout.includes('scope.md'), `exit ${blocked.code}`));
+    assertions.push(assertion('kelin-mode:advance-to-design', enterDesign.code === 0 && enterDesign.stdout.includes('"phase": "design"'), `exit ${enterDesign.code}`));
+    assertions.push(assertion('kelin-mode:blocks-missing-design', blockedDesign.code === 1 && blockedDesign.stdout.includes('plan.md') && blockedDesign.stdout.includes('plan-gate.json'), `exit ${blockedDesign.code}`));
+    assertions.push(assertion('kelin-mode:blocks-missing', enterLegacyMap.code === 0 && blocked.code === 1 && blocked.stdout.includes('feature-map.json'), `exit ${blocked.code}`));
     assertions.push(assertion('kelin-mode:unblocks', unblocked.code === 0 && unblocked.stdout.includes('"phase": "design"'), `exit ${unblocked.code}`));
     assertions.push(assertion('kelin-mode:status', status.code === 0 && status.stdout.includes('"phase": "design"'), `exit ${status.code}`));
-    rows.push({ tool: 'kelin-mode/scripts/mode.mjs', initExit: init.code, blockedExit: blocked.code, unblockedExit: unblocked.code });
+    rows.push({ tool: 'kelin-mode/scripts/mode.mjs', initExit: init.code, blockedDesignExit: blockedDesign.code, blockedExit: blocked.code, unblockedExit: unblocked.code });
   }
   const kelinBudget = path.join(ctx.pluginRoot, 'skills/kelin-mode/scripts/budget.mjs');
   if (existsSync(kelinBudget)) {

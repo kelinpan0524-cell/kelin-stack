@@ -82,9 +82,9 @@ export const PHASE_TABLE = {
     humanSummary: '值守已开 PR 的 CI、评审评论与分支清理，合并与部署仍守门禁',
   },
   map: {
-    required: (m) => (m === 'legacy' || m === 'audit' ? ['feature-map.json'] : ['scope.md']),
+    required: (m) => (m === 'legacy' || m === 'audit' ? ['feature-map.json'] : []),
     activeSkills: (m) => (m === 'legacy' || m === 'audit' ? ['kelin-map'] : ['kelin-map', 'kelin-plan']),
-    checks: (m) => (m === 'legacy' || m === 'audit' ? ['map-check.mjs'] : ['scope.md']),
+    checks: (m) => (m === 'legacy' || m === 'audit' ? ['map-check.mjs'] : []),
     humanSummary: '摸清改动范围、影响面和对应要测的功能',
   },
   audit: {
@@ -157,6 +157,37 @@ export const PHASES_BY_MODE = {
 
 export const MODES = Object.keys(PHASES_BY_MODE);
 export const phasesFor = (currentMode) => PHASES_BY_MODE[currentMode] || PHASES_BY_MODE.feature;
+export const GATE_FREE_TRANSITIONS = {
+  feature: new Set(['intake->map', 'map->design', 'reflect->done']),
+  fix: new Set(['intake->map', 'map->design', 'reflect->done']),
+  legacy: new Set(['reflect->done']),
+  audit: new Set(['reflect->done']),
+};
+
+export function planAdvancePath(currentMode, currentPhase, targetPhase) {
+  const phases = phasesFor(currentMode);
+  const fromIndex = phases.indexOf(currentPhase);
+  if (fromIndex < 0) return { ok: false, code: 2, error: `Unknown phase: ${currentPhase}` };
+  const toIndex = phases.indexOf(targetPhase);
+  if (toIndex < 0) return { ok: false, code: 2, error: `Unknown target phase for ${currentMode}: ${targetPhase}` };
+  if (toIndex <= fromIndex) {
+    return { ok: false, code: 1, error: `Target phase ${targetPhase} is not ahead of ${currentPhase}` };
+  }
+  const allowed = Object.hasOwn(GATE_FREE_TRANSITIONS, currentMode) ? GATE_FREE_TRANSITIONS[currentMode] : null;
+  for (let i = fromIndex; i < toIndex; i += 1) {
+    const from = phases[i];
+    const next = phases[i + 1];
+    if (!allowed?.has(`${from}->${next}`)) {
+      return {
+        ok: false,
+        code: 1,
+        blockedAt: from,
+        error: `Refusing advance --to ${targetPhase}: ${from} to ${next} in ${currentMode} requires single-step gated advance`,
+      };
+    }
+  }
+  return { ok: true, steps: phases.slice(fromIndex + 1, toIndex + 1) };
+}
 const resolveField = (value, currentMode) => (typeof value === 'function' ? value(currentMode) : value || []);
 export const required = (phase, currentMode) => (PHASE_TABLE[phase] ? resolveField(PHASE_TABLE[phase].required, currentMode) : []);
 
@@ -321,6 +352,8 @@ export const inspect = (root, dir, state) => {
     const check = checkWorkflow?.(root);
     if (!check) missing.push('kelin-plan validator unavailable');
     else if (check.error) missing.push(check.error);
+  }
+  if (['build', 'verify', 'review', 'refine', 'ship', 'reflect'].includes(state.phase)) {
     const job = activeWriter?.(root);
     if (job) missing.push('Background writer ' + job + ' pending. Check delegate status before advancing.');
   }
@@ -353,8 +386,11 @@ export const inspect = (root, dir, state) => {
           }
         }
       }
-    } else if (!readFileSync(path.join(dir, 'scope.md'), 'utf8').trim()) {
-      missing.push('scope.md (empty)');
+    } else {
+      const scopePath = path.join(dir, 'scope.md');
+      if (existsSync(scopePath) && !readFileSync(scopePath, 'utf8').trim()) {
+        missing.push('scope.md (empty)');
+      }
     }
   }
   if (state.phase === 'audit' && !missing.length) {

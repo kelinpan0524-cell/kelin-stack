@@ -1,5 +1,14 @@
 # Changelog
 
+# 0.35.0（2026-12-30）
+
+聚焦降摩擦与核心提示词瘦身（零降级安全/门禁，保持 **31 技能 = 4 核心入口 + 27 静音专职**）：
+
+- **Codex 按阶段/角色分档推理（`kelin-delegate`）**：在 `0.34.0` 原生 `--effort <LEVEL>` 迁移基础上引入 `defaultCodexEffort(stage, role)` 分档默认——`review` 阶段/角色默认 `xhigh`、`plan-review` 及其他 Codex 阶段/角色默认 `high`（高风险可显式 `--reasoning-effort max`，首轮与 `resume` 续接一致生效），保留 `CLI > 宿主 > 阶段 > 旧角色 > 默认` 优先级并同步单测与 `docs/support-matrix.md`。
+- **核心 Skill 瘦身与主路径护栏补强（`kelin-mode` / `kelin-review` / `kelin-ship` / `kelin-plan` / `kelin-grill` / `kelin-correctness`）**：大幅精简 `kelin-mode`、`kelin-review`、`kelin-ship` 重复散文并将 `kelin-plan` 的 `design-red-flags.md`/`candidates.md` 标明按需参考，全部门禁、锚点与唯一命令零损失；补强 `kelin-grill` 外链先核实再引用、`kelin-correctness` 按根因全仓检索同类点位及 `roles/worker.md` 不擅自加码超出开工门槛的额外流程。
+- **状态机降摩擦与 `check-plan.mjs` 格式松绑（`kelin-mode` / `kelin-plan`）**：`feature`/`fix` 的 `map` 阶段将 `scope.md` 降为可选（影响面并入 `plan.md`，`legacy`/`audit` 仍强卡 `feature-map.json`）；`mode.mjs advance --to <phase>` 支持白名单无门禁连续推进（`feature`/`fix` `intake → map → design` 及 `reflect → done`，逐阶段跑 `inspect()` 并写历史，严禁跳过任何门禁阶段）；`check-plan.mjs` 兼容英文标题、列表与 Markdown 表格任务拆解，同时严守语义校验、嵌套父任务保留、依赖环/未知依赖检测与反引号命令完整性；`mode-setup.mjs` 在 `kelin-safety` 休眠（`off`）时输出可复制启用命令提示（不改变默认 `off`）。
+- **验证器与版本同步**：更新 `dev/verify-stack/scripts/catalog-tools.mjs` 的 `kelin-mode` 冒烟断言（覆盖 `feature` `advance --to design`、`design` 缺 `plan.md`/`plan-gate.json` 拦截及 `legacy` `feature-map.json` 拦截放行），统一 6 处宿主清单至 `0.35.0` 并重生成索引文档。
+
 # 0.34.0（2026-12-30）
 
 吸收 `poteto/brainmaxxing`（MIT）的高价值自省与体检闭环（保持 **31 技能 = 4 核心入口 + 27 静音专职**），并修复 `kelin-delegate` 默认 Codex 思考档位与弃用参数：

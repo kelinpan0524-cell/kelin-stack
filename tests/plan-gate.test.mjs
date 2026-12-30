@@ -347,3 +347,463 @@ test('check-plan ignores 4-space indented code blocks inside acceptance section 
   ].join('\n');
   assert.equal(validatePlanMarkdown(nestedListPlan, 'light').ok, true);
 });
+
+test('check-plan accepts English headings, bullet lists, numbered lists, and markdown tables while preserving semantic & graph gates', async () => {
+  const { validatePlanMarkdown } = await import(pathToFileURL(checkPlan).href);
+
+  // 1. English headings + bullet/numbered lists + backtick command verification
+  const enBulletPlan = [
+    '# Implementation Plan',
+    '',
+    '## Goal',
+    'Reduce CSV export latency from 20s to under 5s.',
+    '',
+    '## Acceptance Criteria',
+    '- `node --test test/export.test.mjs` exits 0',
+    '- Peak memory stays below 120MB on 100k rows',
+    '',
+    '## Approach',
+    '### Recommendation',
+    'Use streaming chunked writes instead of buffering all rows in memory.',
+    '',
+    '## Out of Scope',
+    '- Resumable downloads',
+    '',
+    '## Tasks',
+    '1. T1: Build streaming writer (`node --test test/stream.test.mjs`)',
+    '2. T2: Wire export handler, depends: T1, verify: `node --test test/export.test.mjs`',
+    '',
+    '## Risks & Rollback',
+    '- Rollback: revert the export PR commit.',
+  ].join('\n');
+  const enBulletRes = validatePlanMarkdown(enBulletPlan, 'standard');
+  assert.equal(enBulletRes.ok, true, JSON.stringify(enBulletRes.problems));
+  assert.equal(enBulletRes.acceptanceItems, 2);
+  assert.equal(enBulletRes.taskItems, 2);
+  assert.match(enBulletRes.planHash, /^[a-f0-9]{64}$/);
+
+  // 2. English light plan with plain bullets
+  const enLightPlan = [
+    '## Goal',
+    'Fix typo in banner copy.',
+    '',
+    '## Acceptance',
+    '1. Banner displays corrected copy in unit test',
+    '',
+    '## Next Steps',
+    '- Edit copy file and run `npm test`',
+  ].join('\n');
+  const enLightRes = validatePlanMarkdown(enLightPlan, 'light');
+  assert.equal(enLightRes.ok, true, JSON.stringify(enLightRes.problems));
+  assert.equal(enLightRes.acceptanceItems, 1);
+
+  // 3. Markdown tables for both acceptance and tasks (plus sub-bullet task format)
+  const tablePlan = [
+    '## Objective',
+    'Migrate queue consumer to bounded concurrency.',
+    '',
+    '## Acceptance Criteria',
+    '| ID | Criterion |',
+    '| --- | --- |',
+    '| A1 | `npm test` passes with zero unhandled rejections |',
+    '| A2 | Concurrency never exceeds configured limit |',
+    '',
+    '## Options & Recommendation',
+    'Recommend semaphore queue over unbounded Promise.all.',
+    '',
+    '## Non-Goals',
+    '- Distributed locking across nodes',
+    '',
+    '## Implementation Steps',
+    '| ID | Step | Depends | Verify |',
+    '| --- | --- | --- | --- |',
+    '| T1 | Add semaphore helper | none | `node --test test/sem.test.mjs` |',
+    '| T2 | Wire consumer pool | T1 | Manual smoke + `npm test` |',
+    '',
+    '## Rollback',
+    'Feature flag disables bounded pool immediately.',
+  ].join('\n');
+  const tableRes = validatePlanMarkdown(tablePlan, 'standard');
+  assert.equal(tableRes.ok, true, JSON.stringify(tableRes.problems));
+  assert.equal(tableRes.acceptanceItems, 2);
+  assert.equal(tableRes.taskItems, 2);
+
+  // 4. Tasks with indented depends/verify sub-bullets and grouped heading
+  const subBulletPlan = [
+    '## Goal',
+    'Add structured retry helper.',
+    '',
+    '## Acceptance',
+    '- Retry stops after max attempts',
+    '',
+    '## Design',
+    'Exponential backoff with jitter.',
+    '',
+    '## Non-Goals',
+    '- Circuit breaker',
+    '',
+    '## Tasks',
+    '- Phase 1:',
+    '  - T1: Implement backoff',
+    '    - depends: none',
+    '    - verify: `pytest -q tests/test_retry.py`',
+    '  - T2: Wire HTTP client',
+    '    - depends: T1',
+    '    - verify: `pytest -q tests/test_client.py`',
+    '',
+    '## Risks',
+    '- Tune max delay cap to avoid request starvation.',
+  ].join('\n');
+  const subBulletRes = validatePlanMarkdown(subBulletPlan, 'standard');
+  assert.equal(subBulletRes.ok, true, JSON.stringify(subBulletRes.problems));
+  assert.equal(subBulletRes.taskItems, 2);
+
+  // 5. Strict negative checks on relaxed formats
+  // Non-Goals must NEVER masquerade as Goal
+  const onlyNonGoals = enBulletPlan.replace(/## Goal\n[^\n]+\n/, '');
+  const noGoalRes = validatePlanMarkdown(onlyNonGoals, 'standard');
+  assert.equal(noGoalRes.ok, false);
+  assert.ok(noGoalRes.problems.some((p) => p.includes('missing section: 目标')));
+
+  // Empty goal section rejected
+  const emptyGoal = enBulletPlan.replace('Reduce CSV export latency from 20s to under 5s.', '');
+  const emptyGoalRes = validatePlanMarkdown(emptyGoal, 'standard');
+  assert.equal(emptyGoalRes.ok, false);
+  assert.ok(emptyGoalRes.problems.some((p) => p.includes('empty section: 目标')));
+
+  // Empty bullet acceptance item rejected
+  const emptyAccBullet = enBulletPlan.replace('- Peak memory stays below 120MB on 100k rows', '-   ');
+  assert.equal(validatePlanMarkdown(emptyAccBullet, 'standard').ok, false);
+
+  // Empty table acceptance row rejected (ID cell alone is not a criterion)
+  const emptyAccTable = tablePlan.replace('| A2 | Concurrency never exceeds configured limit |', '| A2 |   |');
+  assert.equal(validatePlanMarkdown(emptyAccTable, 'standard').ok, false);
+
+  // Plain prose acceptance with no list/table rejected
+  const proseOnlyAcc = enLightPlan.replace('1. Banner displays corrected copy in unit test', 'Banner looks fine.');
+  assert.equal(validatePlanMarkdown(proseOnlyAcc, 'light').ok, false);
+
+  // Bare backtick file path or tool name without command still rejected as missing verification
+  const bareFileTask = enBulletPlan.replace('(`node --test test/stream.test.mjs`)', 'touching `src/stream.mjs` and `node`');
+  const bareFileRes = validatePlanMarkdown(bareFileTask, 'standard');
+  assert.equal(bareFileRes.ok, false);
+  assert.ok(bareFileRes.problems.some((p) => p.includes('task 1 has no verification method')));
+
+  // Empty verify cell in table rejected
+  const emptyTableVerify = tablePlan.replace('| T2 | Wire consumer pool | T1 | Manual smoke + `npm test` |', '| T2 | Wire consumer pool | T1 |   |');
+  const emptyTableVerifyRes = validatePlanMarkdown(emptyTableVerify, 'standard');
+  assert.equal(emptyTableVerifyRes.ok, false);
+  assert.ok(emptyTableVerifyRes.problems.some((p) => p.includes('task 2 has no verification method')));
+
+  // Unknown dependency in bullets & table rejected
+  const unknownBulletDep = enBulletPlan.replace('depends: T1', 'depends: T99');
+  assert.ok(validatePlanMarkdown(unknownBulletDep, 'standard').problems.some((p) => p.includes('unknown dependency t99')));
+  const unknownTableDep = tablePlan.replace('| T2 | Wire consumer pool | T1 |', '| T2 | Wire consumer pool | T99 |');
+  assert.ok(validatePlanMarkdown(unknownTableDep, 'standard').problems.some((p) => p.includes('unknown dependency t99')));
+
+  // Duplicate task ID in table rejected
+  const dupTableId = tablePlan.replace('| T2 | Wire consumer pool | T1 |', '| T1 | Wire consumer pool | none |');
+  assert.ok(validatePlanMarkdown(dupTableId, 'standard').problems.some((p) => p.includes('duplicate task id: t1')));
+
+  // Dependency cycle in bullets (2-node and self-cycle) and table rejected
+  const bulletCycle = enBulletPlan.replace('1. T1: Build streaming writer', '1. T1: Build streaming writer, depends: T2,');
+  assert.ok(validatePlanMarkdown(bulletCycle, 'standard').problems.some((p) => p.includes('dependency cycle')));
+  const tableCycle = tablePlan.replace('| T1 | Add semaphore helper | none |', '| T1 | Add semaphore helper | T2 |');
+  assert.ok(validatePlanMarkdown(tableCycle, 'standard').problems.some((p) => p.includes('dependency cycle')));
+
+  // 6. Regression: backtick-wrapped task IDs preserve dep-cycle and unknown-dep checks in both bullets and tables
+  const backtickBulletCycle = [
+    '## Goal',
+    'Verify backtick IDs.',
+    '## Acceptance Criteria',
+    '- `npm test` exits 0',
+    '## Approach',
+    'Minimal fix.',
+    '## Out of Scope',
+    '- Unrelated modules',
+    '## Tasks',
+    '1. `T1`: Build A, depends: `T2`, verify: `npm test`',
+    '2. `T2`: Build B, depends: `T1`, verify: `npm test`',
+    '## Risks & Rollback',
+    '- Revert commit.',
+  ].join('\n');
+  const btCycleRes = validatePlanMarkdown(backtickBulletCycle, 'standard');
+  assert.equal(btCycleRes.ok, false);
+  assert.ok(btCycleRes.problems.some((p) => p.includes('dependency cycle')));
+
+  const backtickBulletUnknown = backtickBulletCycle.replace('depends: `T2`', 'depends: none').replace('depends: `T1`', 'depends: `T99`');
+  const btUnknownRes = validatePlanMarkdown(backtickBulletUnknown, 'standard');
+  assert.equal(btUnknownRes.ok, false);
+  assert.ok(btUnknownRes.problems.some((p) => p.includes('unknown dependency t99')));
+
+  const backtickBulletValid = backtickBulletCycle.replace('depends: `T2`', 'depends: none');
+  assert.equal(validatePlanMarkdown(backtickBulletValid, 'standard').ok, true);
+
+  // Inline path-bearing backtick commands directly after depends (bare or parenthesized)
+  const inlineSlashCmdPlan = enBulletPlan.replace(
+    '2. T2: Wire export handler, depends: T1, verify: `node --test test/export.test.mjs`',
+    '2. T2: Wire export handler, depends: T1 `node --test test/export.test.mjs`',
+  );
+  assert.equal(validatePlanMarkdown(inlineSlashCmdPlan, 'standard').ok, true);
+  const parenSlashCmdPlan = enBulletPlan.replace(
+    '2. T2: Wire export handler, depends: T1, verify: `node --test test/export.test.mjs`',
+    '2. T2: Wire export handler, depends: T1 (`node --test test/export.test.mjs`)',
+  );
+  assert.equal(validatePlanMarkdown(parenSlashCmdPlan, 'standard').ok, true);
+
+  const backtickTableUnknown = tablePlan
+    .replace('| T1 | Add semaphore helper | none |', '| `T1` | Add semaphore helper | none |')
+    .replace('| T2 | Wire consumer pool | T1 |', '| `T2` | Wire consumer pool | `T99` |');
+  const btTableUnkRes = validatePlanMarkdown(backtickTableUnknown, 'standard');
+  assert.equal(btTableUnkRes.ok, false);
+  assert.ok(btTableUnkRes.problems.some((p) => p.includes('unknown dependency t99')));
+
+  const backtickTableCycle = tablePlan
+    .replace('| T1 | Add semaphore helper | none |', '| `T1` | Add semaphore helper | `T2` |')
+    .replace('| T2 | Wire consumer pool | T1 |', '| `T2` | Wire consumer pool | `T1` |');
+  const btTableCycRes = validatePlanMarkdown(backtickTableCycle, 'standard');
+  assert.equal(btTableCycRes.ok, false);
+  assert.ok(btTableCycRes.problems.some((p) => p.includes('dependency cycle')));
+
+  // 7. Regression: leading H1 title (# Implementation Plan / # 实施计划) with intro bullets and trailing ## Next Steps do not corrupt or spoof Tasks
+  const withTitleAndNextSteps = [
+    '# Implementation Plan',
+    '- Owner: team-a',
+    '',
+    '## Goal',
+    'Ship feature cleanly.',
+    '',
+    '## Acceptance Criteria',
+    '- `npm test` exits 0',
+    '',
+    '## Approach',
+    'Keep change isolated.',
+    '',
+    '## Out of Scope',
+    '- Refactors',
+    '',
+    '## Tasks',
+    '- T1: Implement logic | verify: `npm test`',
+    '',
+    '## Risks & Rollback',
+    '- Revert commit.',
+    '',
+    '## Next Steps',
+    '- Share PR link after CI passes',
+  ].join('\n');
+  const titleNextRes = validatePlanMarkdown(withTitleAndNextSteps, 'standard');
+  assert.equal(titleNextRes.ok, true, JSON.stringify(titleNextRes.problems));
+  assert.equal(titleNextRes.taskItems, 1);
+
+  const spoofTitleNoTasks = [
+    '# 实施计划',
+    '- 负责人：team-a（跑 `npm test`）',
+    '',
+    '## 目标',
+    '只做演示。',
+    '',
+    '## 验收标准',
+    '- `npm test` 退出 0',
+    '',
+    '## 方案',
+    '最小改动。',
+    '',
+    '## 本期不做',
+    '- 无关模块',
+    '',
+    '## 风险',
+    '- 回滚 commit。',
+  ].join('\n');
+  const spoofTitleRes = validatePlanMarkdown(spoofTitleNoTasks, 'standard');
+  assert.equal(spoofTitleRes.ok, false);
+  assert.ok(spoofTitleRes.problems.some((p) => p.includes('missing section: 任务拆解')));
+
+  // 8. mode.mjs design phase accepts English bullet plan.md + valid plan-gate.json without scope.md
+  const dir = await mkdtemp(path.join(tmpdir(), 'kelin-mode-en-plan-'));
+  execFileSync(process.execPath, [modeScript, 'init', '--mode', 'feature', '--root', dir]);
+  execFileSync(process.execPath, [modeScript, 'advance', '--to', 'design', '--root', dir]);
+  await writeFile(path.join(dir, '.kelin', 'plan.md'), enBulletPlan);
+  await writeFile(path.join(dir, '.kelin', 'plan-gate.json'), JSON.stringify({
+    plan: 'plan.md',
+    planHash: enBulletRes.planHash,
+    lenses: [
+      { name: 'product', reviewer: 'codex', verdict: 'approved', summary: 'clear', findings: [] },
+      { name: 'engineering', reviewer: 'codex', verdict: 'approved', summary: 'sound', findings: [] },
+    ],
+    decisions: [],
+  }));
+  const advRes = run(modeScript, ['advance', '--root', dir], dir);
+  assert.equal(advRes.status, 0, advRes.stdout + advRes.stderr);
+  assert.equal(JSON.parse(advRes.stdout).phase, 'build');
+});
+
+test('check-plan preserves nested parent tasks, rejects relative source paths, TBD deps, empty table tasks, and approach-heading false match', async () => {
+  const { validatePlanMarkdown } = await import(pathToFileURL(checkPlan).href);
+
+  // P1-1a: Parent checkbox task with unknown dependency is never dropped when nested checkboxes exist
+  const nestedParentUnknownDep = validPlan.replace(
+    '- [ ] 单元 1：流式写入 / 依赖：无 / 验证：`node test/stream.test.mjs`\n- [ ] 单元 2：接导出入口 / 依赖：单元 1 / 验证：`node test/export.test.mjs`',
+    [
+      '- [ ] 单元 1：流式写入 / 依赖：单元 99 / 验证：`node test/stream.test.mjs`',
+      '  - [ ] 子项：实现分块 / 验证：`node test/stream.test.mjs`',
+    ].join('\n'),
+  );
+  const npUnkRes = validatePlanMarkdown(nestedParentUnknownDep, 'standard');
+  assert.equal(npUnkRes.ok, false);
+  assert.equal(npUnkRes.taskItems, 2);
+  assert.ok(npUnkRes.problems.some((p) => p.includes('unknown dependency 单元99')));
+
+  // P1-1b: Nested checkbox/ID task cycle across parent and child is detected
+  const nestedCycle = validPlan.replace(
+    '- [ ] 单元 1：流式写入 / 依赖：无 / 验证：`node test/stream.test.mjs`\n- [ ] 单元 2：接导出入口 / 依赖：单元 1 / 验证：`node test/export.test.mjs`',
+    [
+      '- [ ] T1: Parent / depends: T3 / verify: `npm test`',
+      '  - [ ] T2: Child / depends: T1 / verify: `npm test`',
+      '- [ ] T3: Sibling / depends: T2 / verify: `npm test`',
+    ].join('\n'),
+  );
+  const ncRes = validatePlanMarkdown(nestedCycle, 'standard');
+  assert.equal(ncRes.ok, false);
+  assert.equal(ncRes.taskItems, 3);
+  assert.ok(ncRes.problems.some((p) => p.includes('dependency cycle')));
+
+  // P1-1c: Parent task with metadata sub-bullets + nested child task preserves both tasks
+  const mixedParentChild = validPlan.replace(
+    '- [ ] 单元 1：流式写入 / 依赖：无 / 验证：`node test/stream.test.mjs`\n- [ ] 单元 2：接导出入口 / 依赖：单元 1 / 验证：`node test/export.test.mjs`',
+    [
+      '- T1: Build streaming core',
+      '  - depends: none',
+      '  - verify: `node test/stream.test.mjs`',
+      '  - T2: Wire export entry',
+      '    - depends: T1',
+      '    - verify: `node test/export.test.mjs`',
+    ].join('\n'),
+  );
+  const mixedRes = validatePlanMarkdown(mixedParentChild, 'standard');
+  assert.equal(mixedRes.ok, true, JSON.stringify(mixedRes.problems));
+  assert.equal(mixedRes.taskItems, 2);
+
+  // P1-1d: Colon-less group header with ID child tasks does not merge sibling tasks
+  const colonlessGroup = validPlan.replace(
+    '- [ ] 单元 1：流式写入 / 依赖：无 / 验证：`node test/stream.test.mjs`\n- [ ] 单元 2：接导出入口 / 依赖：单元 1 / 验证：`node test/export.test.mjs`',
+    [
+      '- Phase 1',
+      '  - T1: Build writer / verify: `node test/stream.test.mjs`',
+      '  - T2: Wire handler / depends: T1 / verify: `node test/export.test.mjs`',
+    ].join('\n'),
+  );
+  const cgRes = validatePlanMarkdown(colonlessGroup, 'standard');
+  assert.equal(cgRes.ok, true, JSON.stringify(cgRes.problems));
+  assert.equal(cgRes.taskItems, 2);
+  const cgBadDep = colonlessGroup.replace('depends: T1', 'depends: T99');
+  assert.ok(validatePlanMarkdown(cgBadDep, 'standard').problems.some((p) => p.includes('unknown dependency t99')));
+
+  // P1-1e: Colon-less group header with plain non-ID child tasks keeps each child distinct and enforces dep/verify gates
+  const colonlessPlainChildren = validPlan.replace(
+    '- [ ] 单元 1：流式写入 / 依赖：无 / 验证：`node test/stream.test.mjs`\n- [ ] 单元 2：接导出入口 / 依赖：单元 1 / 验证：`node test/export.test.mjs`',
+    [
+      '- 第一阶段',
+      '  - 流式写入 / 依赖：无 / 验证：`npm test`',
+      '  - 接导出入口 / 依赖：T99 / 验证：`npm test`',
+    ].join('\n'),
+  );
+  const cpcRes = validatePlanMarkdown(colonlessPlainChildren, 'standard');
+  assert.equal(cpcRes.ok, false);
+  assert.equal(cpcRes.taskItems, 2);
+  assert.ok(cpcRes.problems.some((p) => p.includes('unknown dependency t99')));
+  const colonlessPlainValid = colonlessPlainChildren.replace('依赖：T99', '依赖：t1');
+  const cpvRes = validatePlanMarkdown(colonlessPlainValid, 'standard');
+  assert.equal(cpvRes.ok, true, JSON.stringify(cpvRes.problems));
+  assert.equal(cpvRes.taskItems, 2);
+
+  // P1-1f: Colon-less group with plain non-ID children whose depends/verify are indented grandchildren
+  const colonlessGrandchildMeta = validPlan.replace(
+    '- [ ] 单元 1：流式写入 / 依赖：无 / 验证：`node test/stream.test.mjs`\n- [ ] 单元 2：接导出入口 / 依赖：单元 1 / 验证：`node test/export.test.mjs`',
+    [
+      '- Phase 1',
+      '  - Build writer',
+      '    - depends: none',
+      '    - verify: `node test/stream.test.mjs`',
+      '  - Wire handler',
+      '    - depends: T99',
+      '    - verify: `node test/export.test.mjs`',
+    ].join('\n'),
+  );
+  const cgmBad = validatePlanMarkdown(colonlessGrandchildMeta, 'standard');
+  assert.equal(cgmBad.ok, false);
+  assert.equal(cgmBad.taskItems, 2);
+  assert.ok(cgmBad.problems.some((p) => p.includes('unknown dependency t99')));
+  const cgmGood = validatePlanMarkdown(colonlessGrandchildMeta.replace('depends: T99', 'depends: t1'), 'standard');
+  assert.equal(cgmGood.ok, true, JSON.stringify(cgmGood.problems));
+  assert.equal(cgmGood.taskItems, 2);
+
+  // P1-2: Bare relative source/doc paths are rejected as verification commands, while shell scripts and executables with args pass
+  for (const relPath of ['./src/export.mjs', './src/utils', './README.md', './src/export.mjs --dry-run']) {
+    const bareRel = validPlan.replace(
+      '单元 2：接导出入口 / 依赖：单元 1 / 验证：`node test/export.test.mjs`',
+      `单元 2：修改 \`${relPath}\` 接导出入口 / 依赖：单元 1`,
+    );
+    const relRes = validatePlanMarkdown(bareRel, 'standard');
+    assert.equal(relRes.ok, false, `should reject bare relative path ${relPath}`);
+    assert.ok(relRes.problems.some((p) => p.includes('task 2 has no verification method')));
+  }
+  for (const realCmd of ['./scripts/smoke.sh', './scripts/smoke.sh --host hermes', './gradlew test', './bin/verify --all']) {
+    const validRel = validPlan.replace(
+      '验证：`node test/export.test.mjs`',
+      `\`${realCmd}\``,
+    );
+    const validRelRes = validatePlanMarkdown(validRel, 'standard');
+    assert.equal(validRelRes.ok, true, `should accept executable command ${realCmd}: ${JSON.stringify(validRelRes.problems)}`);
+  }
+
+  // P2-3: Unresolved dependency placeholder tokens are rejected, while placeholder verify cells stay rejected
+  for (const token of ['TBD', 'TODO', '?']) {
+    const badDep = validPlan.replace('依赖：单元 1', `依赖：${token}`);
+    const badDepRes = validatePlanMarkdown(badDep, 'standard');
+    assert.equal(badDepRes.ok, false, `should reject dep ${token}`);
+    assert.ok(badDepRes.problems.some((p) => p.includes('unknown dependency')));
+  }
+  const tableBase = [
+    '# 目标', '加速导出',
+    '# 验收标准', '- [ ] `npm test` 退出 0',
+    '# 方案与取舍', '流式写入',
+    '# 本期不做', '- 断点续传',
+    '# 任务拆解',
+    '| ID | Step | Depends | Verify |',
+    '| --- | --- | --- | --- |',
+    '| T1 | Build writer | none | `npm test` |',
+    '# 风险与回滚', 'revert commit',
+  ].join('\n');
+  assert.equal(validatePlanMarkdown(tableBase.replace('| `npm test` |', '| TBD |'), 'standard').ok, false);
+  assert.ok(validatePlanMarkdown(tableBase.replace('| none |', '| TBD |'), 'standard').problems.some((p) => p.includes('unknown dependency tbd')));
+
+  // P2-4: Empty description cell in table task row is caught even when ID/Owner/Depends/Verify are populated
+  const emptyDescRow = tableBase.replace('| T1 | Build writer | none | `npm test` |', '| T1 |   | none | `npm test` |');
+  const emptyDescRes = validatePlanMarkdown(emptyDescRow, 'standard');
+  assert.equal(emptyDescRes.ok, false);
+  assert.ok(emptyDescRes.problems.some((p) => p.includes('task 1 is empty')));
+
+  const ownerMaskRow = tableBase
+    .replace('| ID | Step | Depends | Verify |', '| ID | Task | Owner | Depends | Verify |')
+    .replace('| --- | --- | --- | --- |', '| --- | --- | --- | --- | --- |')
+    .replace('| T1 | Build writer | none | `npm test` |', '| T1 |   | alice | none | `npm test` |');
+  const ownerMaskRes = validatePlanMarkdown(ownerMaskRow, 'standard');
+  assert.equal(ownerMaskRes.ok, false);
+  assert.ok(ownerMaskRes.problems.some((p) => p.includes('task 1 is empty')));
+
+  // 3-column table without separate ID column still accepts populated Step column and rejects empty Step
+  const threeColTable = tableBase
+    .replace('| ID | Step | Depends | Verify |', '| Step | Depends | Verify |')
+    .replace('| --- | --- | --- | --- |', '| --- | --- | --- |')
+    .replace('| T1 | Build writer | none | `npm test` |', '| T1: Build writer | none | `npm test` |');
+  assert.equal(validatePlanMarkdown(threeColTable, 'standard').ok, true);
+  assert.equal(validatePlanMarkdown(threeColTable.replace('| T1: Build writer |', '|   |'), 'standard').ok, false);
+
+  // P2-5: Chinese heading # 实施方案与取舍 matches approach, not tasks
+  const approachImplPlan = validPlan.replace('# 方案与取舍', '# 实施方案与取舍');
+  assert.equal(validatePlanMarkdown(approachImplPlan, 'standard').ok, true);
+  const noTasksOnlyImplApproach = approachImplPlan.replace(/# 任务拆解[\s\S]*?(?=# 风险与回滚)/, '');
+  const noTasksRes = validatePlanMarkdown(noTasksOnlyImplApproach, 'standard');
+  assert.equal(noTasksRes.ok, false);
+  assert.ok(noTasksRes.problems.some((p) => p.includes('missing section: 任务拆解')));
+});

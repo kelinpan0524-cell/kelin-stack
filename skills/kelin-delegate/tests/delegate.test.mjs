@@ -33,7 +33,7 @@ test('every role maps to a known access mode', () => {
   for (const mode of Object.values(ROLES)) assert.ok(['read', 'write'].includes(mode));
 });
 
-test('buildCodexArgs sets default gpt-6.3-astra + high reasoning across roles, allows override, and inserts -- before prompt', () => {
+test('buildCodexArgs uses --effort with tiered stage/role defaults, allows override, and inserts -- before prompt', () => {
   assert.equal(CODEX_DEFAULT_MODEL, 'gpt-6.3-astra');
   assert.equal(CODEX_DEFAULT_REASONING_EFFORT, 'high');
 
@@ -41,13 +41,28 @@ test('buildCodexArgs sets default gpt-6.3-astra + high reasoning across roles, a
   assert.deepEqual(fresh.slice(0, 10), [
     'exec', '--skip-git-repo-check',
     '-m', 'gpt-6.3-astra',
+    '--effort', 'xhigh',
+    '-s', 'read-only',
+    '-C', '/repo',
+  ]);
+  assert.equal(fresh.includes('-c'), false);
+  assert.equal(fresh.some((arg) => arg.includes('model_reasoning_effort')), false);
+  assert.deepEqual(fresh.slice(-4), ['-o', '/tmp/o.md', '--json', '--', '- check'].slice(-4));
+  assert.equal(fresh[fresh.length - 2], '--');
+  assert.equal(fresh[fresh.length - 1], '- check');
+
+  const critique = buildCodexArgs({ workspace: '/repo', prompt: 'plan', session: null, stage: 'plan-review', role: 'critique', outFile: '/tmp/o.md' });
+  assert.deepEqual(critique.slice(0, 10), [
+    'exec', '--skip-git-repo-check',
+    '-m', 'gpt-6.3-astra',
     '--effort', 'high',
     '-s', 'read-only',
     '-C', '/repo',
   ]);
-  assert.deepEqual(fresh.slice(-4), ['-o', '/tmp/o.md', '--json', '--', '- check'].slice(-4));
-  assert.equal(fresh[fresh.length - 2], '--');
-  assert.equal(fresh[fresh.length - 1], '- check');
+
+  const diagnose = buildCodexArgs({ workspace: '/repo', prompt: 'diag', session: null, role: 'diagnose', outFile: '/tmp/o.md' });
+  assert.equal(diagnose[diagnose.indexOf('--effort') + 1], 'high');
+  assert.equal(diagnose[diagnose.indexOf('-s') + 1], 'read-only');
 
   const impl = buildCodexArgs({ workspace: '/repo', prompt: 'implement', session: null, role: 'implement', outFile: '/tmp/o.md' });
   assert.deepEqual(impl.slice(0, 10), [
@@ -60,17 +75,29 @@ test('buildCodexArgs sets default gpt-6.3-astra + high reasoning across roles, a
 
   const resumed = buildCodexArgs({ workspace: '/repo', prompt: '- next', session: 's1', role: 'review', outFile: '/tmp/o.md' });
   assert.ok(resumed.includes('resume'));
+  assert.equal(resumed.includes('-c'), false);
   assert.ok(resumed.indexOf('-m') < resumed.indexOf('resume'));
   assert.equal(resumed[resumed.indexOf('-m') + 1], 'gpt-6.3-astra');
   assert.ok(resumed.indexOf('--effort') < resumed.indexOf('resume'));
-  assert.equal(resumed[resumed.indexOf('--effort') + 1], 'high');
+  assert.equal(resumed[resumed.indexOf('--effort') + 1], 'xhigh');
+  assert.equal(resumed[resumed.indexOf('-s') + 1], 'read-only');
   assert.equal(resumed[resumed.indexOf('resume') + 1], 's1');
   assert.equal(resumed[resumed.length - 2], '--');
   assert.equal(resumed[resumed.length - 1], '- next');
 
+  const resumedPlan = buildCodexArgs({ workspace: '/repo', prompt: 'next', session: 's2', stage: 'plan-review', role: 'critique', outFile: '/tmp/o.md' });
+  assert.ok(resumedPlan.indexOf('--effort') < resumedPlan.indexOf('resume'));
+  assert.equal(resumedPlan[resumedPlan.indexOf('--effort') + 1], 'high');
+  assert.equal(resumedPlan[resumedPlan.indexOf('resume') + 1], 's2');
+
   const custom = buildCodexArgs({ workspace: '/repo', prompt: 'ok', session: null, role: 'review', outFile: '/tmp/o.md', model: 'gpt-6.2-sol', reasoningEffort: 'max' });
   assert.equal(custom[custom.indexOf('-m') + 1], 'gpt-6.2-sol');
   assert.equal(custom[custom.indexOf('--effort') + 1], 'max');
+  assert.equal(custom.includes('-c'), false);
+
+  const customResume = buildCodexArgs({ workspace: '/repo', prompt: 'deep', session: 's3', role: 'review', outFile: '/tmp/o.md', reasoningEffort: 'max' });
+  assert.ok(customResume.indexOf('--effort') < customResume.indexOf('resume'));
+  assert.equal(customResume[customResume.indexOf('--effort') + 1], 'max');
 });
 
 test('parseCliArgs handles = values, -- separator, and missing values', () => {
@@ -569,7 +596,7 @@ setTimeout(() => {}, 10000);
   }
 });
 
-test('codex defaults to gpt-6.3-astra + high reasoning, supports CLI override, and rejects invalid model and effort overrides', async () => {
+test('codex applies tiered role defaults with --effort on exec and resume, supports CLI override to max, and rejects invalid overrides', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'kelin-delegate-model-'));
   const binDir = path.join(dir, 'bin');
   const workDir = path.join(dir, 'repo');
@@ -596,43 +623,76 @@ console.log(JSON.stringify({ conversation_id: 'c1', response: 'ok' }));
   const env = { ...process.env, HOME: dir, PATH: `${binDir}:${process.env.PATH}` };
 
   try {
-    const dry = spawnSync(
+    const dryImpl = spawnSync(
       process.execPath,
       [delegateScript, 'run', '--runner', 'codex', '--role', 'implement', '--workspace', workDir, '--prompt', 'hi', '--dry-run'],
       { env, encoding: 'utf8' },
     );
-    assert.equal(dry.status, 0, dry.stdout + dry.stderr);
-    const dryJson = JSON.parse(dry.stdout);
-    assert.equal(dryJson.model, 'gpt-6.3-astra');
-    assert.equal(dryJson.reasoning_effort, 'high');
-    assert.deepEqual(dryJson.sandbox, ['-s', 'workspace-write']);
+    assert.equal(dryImpl.status, 0, dryImpl.stdout + dryImpl.stderr);
+    const dryImplJson = JSON.parse(dryImpl.stdout);
+    assert.equal(dryImplJson.model, 'gpt-6.3-astra');
+    assert.equal(dryImplJson.reasoning_effort, 'high');
+    assert.deepEqual(dryImplJson.sandbox, ['-s', 'workspace-write']);
 
-    const defaultRun = spawnSync(
+    for (const [role, expectedEffort] of [['review', 'xhigh'], ['critique', 'high'], ['diagnose', 'high']]) {
+      const run = spawnSync(
+        process.execPath,
+        [delegateScript, 'run', '--runner', 'codex', '--role', role, '--workspace', workDir, '--timeout', '5', '--prompt', 'audit'],
+        { env, encoding: 'utf8' },
+      );
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+      const payload = JSON.parse(run.stdout);
+      assert.equal(payload.model, 'gpt-6.3-astra');
+      assert.equal(payload.reasoning_effort, expectedEffort);
+      const captured = JSON.parse(payload.response.split('\n')[0]);
+      assert.equal(captured[captured.indexOf('-m') + 1], 'gpt-6.3-astra');
+      assert.equal(captured[captured.indexOf('--effort') + 1], expectedEffort);
+      assert.equal(captured[captured.indexOf('-s') + 1], 'read-only');
+      assert.equal(captured.includes('-c'), false);
+    }
+
+    const resumeDefault = spawnSync(
       process.execPath,
-      [delegateScript, 'run', '--runner', 'codex', '--role', 'review', '--workspace', workDir, '--timeout', '5', '--prompt', 'audit'],
+      [delegateScript, 'run', '--runner', 'codex', '--role', 'review', '--session', 'sess-model-1', '--workspace', workDir, '--timeout', '5', '--prompt', 'round 2'],
       { env, encoding: 'utf8' },
     );
-    assert.equal(defaultRun.status, 0, defaultRun.stdout + defaultRun.stderr);
-    const defaultJson = JSON.parse(defaultRun.stdout);
-    assert.equal(defaultJson.model, 'gpt-6.3-astra');
-    assert.equal(defaultJson.reasoning_effort, 'high');
-    const capturedDefault = JSON.parse(defaultJson.response.split('\n')[0]);
-    assert.equal(capturedDefault[capturedDefault.indexOf('-m') + 1], 'gpt-6.3-astra');
-    assert.equal(capturedDefault[capturedDefault.indexOf('--effort') + 1], 'high');
+    assert.equal(resumeDefault.status, 0, resumeDefault.stdout + resumeDefault.stderr);
+    const resumeJson = JSON.parse(resumeDefault.stdout);
+    assert.equal(resumeJson.reasoning_effort, 'xhigh');
+    const capturedResume = JSON.parse(resumeJson.response.split('\n')[0]);
+    assert.ok(capturedResume.indexOf('--effort') < capturedResume.indexOf('resume'));
+    assert.equal(capturedResume[capturedResume.indexOf('--effort') + 1], 'xhigh');
+    assert.equal(capturedResume[capturedResume.indexOf('resume') + 1], 'sess-model-1');
+    assert.equal(capturedResume[capturedResume.indexOf('-s') + 1], 'read-only');
+    assert.equal(capturedResume.includes('-c'), false);
+
+    const resumeMax = spawnSync(
+      process.execPath,
+      [delegateScript, 'run', '--runner', 'codex', '--role', 'review', '--session', 'sess-model-1', '--reasoning-effort', 'max', '--workspace', workDir, '--timeout', '5', '--prompt', 'deep check'],
+      { env, encoding: 'utf8' },
+    );
+    assert.equal(resumeMax.status, 0, resumeMax.stdout + resumeMax.stderr);
+    const resumeMaxJson = JSON.parse(resumeMax.stdout);
+    assert.equal(resumeMaxJson.reasoning_effort, 'max');
+    const capturedResumeMax = JSON.parse(resumeMaxJson.response.split('\n')[0]);
+    assert.ok(capturedResumeMax.indexOf('--effort') < capturedResumeMax.indexOf('resume'));
+    assert.equal(capturedResumeMax[capturedResumeMax.indexOf('--effort') + 1], 'max');
+    assert.equal(capturedResumeMax.includes('-c'), false);
 
     const overrideRun = spawnSync(
       process.execPath,
-      [delegateScript, 'run', '--runner', 'codex', '--role', 'implement', '--workspace', workDir, '--model', 'gpt-6.2-sol', '--reasoning-effort', 'xhigh', '--timeout', '5', '--prompt', 'build'],
+      [delegateScript, 'run', '--runner', 'codex', '--role', 'implement', '--workspace', workDir, '--model', 'gpt-6.2-sol', '--reasoning-effort', 'max', '--timeout', '5', '--prompt', 'build'],
       { env, encoding: 'utf8' },
     );
     assert.equal(overrideRun.status, 0, overrideRun.stdout + overrideRun.stderr);
     const overrideJson = JSON.parse(overrideRun.stdout);
     assert.equal(overrideJson.model, 'gpt-6.2-sol');
-    assert.equal(overrideJson.reasoning_effort, 'xhigh');
+    assert.equal(overrideJson.reasoning_effort, 'max');
     const capturedOverride = JSON.parse(overrideJson.response.split('\n')[0]);
     assert.equal(capturedOverride.at(-1), 'build');
     assert.equal(capturedOverride[capturedOverride.indexOf('-m') + 1], 'gpt-6.2-sol');
-    assert.equal(capturedOverride[capturedOverride.indexOf('--effort') + 1], 'xhigh');
+    assert.equal(capturedOverride[capturedOverride.indexOf('--effort') + 1], 'max');
+    assert.equal(capturedOverride.includes('-c'), false);
 
     for (const badArgs of [
       ['run', '--runner', 'codex', '--workspace', workDir, '--model=', '--prompt', 'hi'],
