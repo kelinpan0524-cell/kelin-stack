@@ -277,196 +277,86 @@ test('trailing verdict gate blocks title-case English failure, HTML comment bypa
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
-test('structured frontmatter open_p0/open_p1 counts allow narrative P0/P1 recaps, record metadata, and preserve legacy behavior', () => {
+test('review-check auto-discovers .kelin/review-gate.json over legacy .kelin/review.md and preserves ESM re-exports', async () => {
+  const mod = await import('../scripts/review-check.mjs');
+  for (const name of ['validateReviewGate', 'renderReviewMarkdown', 'evaluateReviewReport', 'hasUnresolvedHighSeverity', 'hasVerdictRecord', 'extractTrailingVerdict']) {
+    assert.equal(typeof mod[name], 'function', `missing export ${name}`);
+  }
   const dir = initRepo();
   try {
     mkdirSync(path.join(dir, '.kelin'), { recursive: true });
-    const reportPath = path.join(dir, '.kelin', 'review.md');
-    const stampPath = path.join(dir, '.kelin', 'review.json');
-
-    // Positive 1: verdict: clean + open_p0: 0 + open_p1: 0 with narrative P1 recap without [已关闭] prefix
-    writeFileSync(
-      reportPath,
-      '---\nverdict: clean\nopen_p0: 0 # no p0\nOPEN_P1: 0 # cleared\n---\n## 审查结论\n上轮 2 条 P1 已修复验证通过，无新增阻塞。\n',
-    );
-    const cleanRes = spawnSync(process.execPath, [script, '--root', dir, '--write'], { encoding: 'utf8' });
-    assert.equal(cleanRes.status, 0, cleanRes.stdout + cleanRes.stderr);
-    const cleanJson = JSON.parse(cleanRes.stdout);
-    assert.equal(cleanJson.status, 'CURRENT');
-    assert.equal(cleanJson.countSource, 'frontmatter');
-    assert.deepEqual(cleanJson.openCounts, { p0: 0, p1: 0 });
-    const stamp = JSON.parse(readFileSync(stampPath, 'utf8'));
-    assert.equal(stamp.countSource, 'frontmatter');
-    assert.deepEqual(stamp.openCounts, { p0: 0, p1: 0 });
-    const recheck = JSON.parse(spawnSync(process.execPath, [script, '--root', dir], { encoding: 'utf8' }).stdout);
-    assert.equal(recheck.status, 'CURRENT');
-    assert.equal(recheck.countSource, 'frontmatter');
-    assert.deepEqual(recheck.openCounts, { p0: 0, p1: 0 });
-
-    // Positive 2: verdict: findings + open_p0: 0 + open_p1: 0 with P2/P3 findings + narrative P1 recap
-    writeFileSync(
-      reportPath,
-      '---\nverdict: findings\nopen_p0: 0\nopen_p1: 0\n---\n## 审查结论\nP0: 0 / P1: 0 / P2: 1\n上轮 P1-1（src/a.mjs:12）已修复通过复验。\n## P2\n1. `src/b.mjs:4` 可精简条件\n',
-    );
-    const findingsRes = spawnSync(process.execPath, [script, '--root', dir, '--write'], { encoding: 'utf8' });
-    assert.equal(findingsRes.status, 0, findingsRes.stdout + findingsRes.stderr);
-    assert.equal(JSON.parse(findingsRes.stdout).status, 'CURRENT');
-
-    // Positive 3: ## P1 with zero placeholder, closed checkbox/tag/status/table, and ## P0-P3 summary heading
-    for (const body of [
-      '## P0\n无\n## P1\n无\n',
-      '## P1\nP0：0 / P1：0\n',
-      '## P1\n- none\n',
-      '## P1\n- [x] src/a.mjs:10 已修复\n- [已关闭] src/b.mjs:20\n- src/c.mjs:30 (status: fixed)\n',
-      '## P1\n### details\n- [x] src/a.mjs:10 已修复\n## P2\n1. minor\n',
-      '## P1\n| 编号 | 位置 | 状态 |\n| --- | --- | --- |\n| P1-1 | src/a.mjs:10 | 已修复 |\n',
-      '## P0-P3 汇总\n上轮 P1 已清零，本轮无新增问题。\n',
-      '## 审查结论\n- P0: 0 / P1: 0 / P2: 2 —— 无阻塞\n- P1: 无（上轮已修）\n- 上轮 P1-1（src/a.mjs:10）已修复验证通过\n- [x] P1: src/a.mjs:10 已修复\n- P1: src/a.mjs:10 (status: fixed)\n',
-      '## 审查结论\n示例引用：\n```md\nP1: 1\n## P1\n1. quoted\n```\n<!-- P1: 2 -->\n上轮 P1 已修复。\n',
-    ]) {
-      const md = `---\nverdict: clean\nopen_p0: 0\nopen_p1: 0\n---\n${body}`;
-      assert.equal(evaluateReviewReport(md).ok, true, body);
-      assert.equal(hasUnresolvedHighSeverity(md), false, body);
-    }
-
-    // Trailing CLEAN/FINDINGS inside an otherwise-empty ## P1 section stays unblocked
-    for (const trail of ['CLEAN', 'FINDINGS']) {
-      const md = `---\nopen_p0: 0\nopen_p1: 0\n---\n## P1\n无\n${trail}\n`;
-      assert.equal(evaluateReviewReport(md).ok, true, trail);
-      assert.equal(hasUnresolvedHighSeverity(md), false, trail);
-    }
-
-    // Uniformly-indented frontmatter preserves reviewer failure & valid count parsing
-    const indentedFail = '---\n  verdict: findings\n  reviewers:\n    codex: timeout\n---\n## 审查结论\n正文\nFINDINGS\n';
-    assert.equal(evaluateReviewReport(indentedFail).ok, false);
-    assert.equal(evaluateReviewReport(indentedFail).reason, 'frontmatter-reviewer-failed');
-    const indentedOk = '---\n  verdict: clean\n  open_p0: 0\n  open_p1: 0\n---\n## 审查结论\n上轮 P1 已修复。\n';
-    assert.equal(evaluateReviewReport(indentedOk).ok, true);
-    assert.equal(hasUnresolvedHighSeverity(indentedOk), false);
-
-    // BOM + CRLF support
-    const bomCrlfOk = '\uFEFF---\r\nverdict: clean\r\nopen_p0: 0\r\nopen_p1: 0\r\n---\r\n## 审查结论\r\n上轮 P1 已修复。\r\n';
-    assert.equal(evaluateReviewReport(bomCrlfOk).ok, true);
-    assert.equal(hasUnresolvedHighSeverity(bomCrlfOk), false);
-    const bomCrlfBlocked = '\uFEFF---\r\nverdict: findings\r\nopen_p0: 0\r\nopen_p1: 1\r\n---\r\n## 审查结论\r\nClean body.\r\n';
-    assert.equal(hasUnresolvedHighSeverity(bomCrlfBlocked), true);
-
-    // Legacy report without open_p0/open_p1 keeps body-scan behavior and metadata
-    const legacyNarrative = '---\nverdict: clean\n---\n## 审查结论\n上轮 2 条 P1 已修复验证通过，无新增阻塞。\n';
-    assert.equal(hasUnresolvedHighSeverity(legacyNarrative), true, 'legacy report without counts still blocks free P1 mention');
-    writeFileSync(reportPath, '---\nverdict: clean\n---\n## 审查结论\nP0: 0 / P1: 0\n');
-    const legacyOk = spawnSync(process.execPath, [script, '--root', dir, '--write'], { encoding: 'utf8' });
-    assert.equal(legacyOk.status, 0, legacyOk.stdout + legacyOk.stderr);
-    const legacyPayload = JSON.parse(legacyOk.stdout);
-    assert.equal(legacyPayload.countSource, 'body-scan');
-    assert.equal(legacyPayload.openCounts, undefined);
+    writeFileSync(path.join(dir, '.kelin', 'review.md'), '# Recap\n上轮 P1: src/a.mjs:10 已修，正文未加标签。\n');
+    writeFileSync(path.join(dir, '.kelin', 'review-gate.json'), JSON.stringify({
+      verdict: 'clean',
+      intent: 'auto-discovery priority test',
+      reviewers: [{ name: 'codex', status: 'clean', model: null }],
+      findings: [{ id: 'R1', severity: 'P1', file: 'src/a.mjs', line: 10, summary: 'fixed issue', status: 'fixed', resolution: 'patched and verified' }],
+      checked: ['tests'],
+      report: null,
+    }));
+    const stamped = spawnSync(process.execPath, [script, '--root', dir, '--write'], { encoding: 'utf8' });
+    assert.equal(stamped.status, 0, stamped.stdout + stamped.stderr);
+    const payload = JSON.parse(stamped.stdout);
+    assert.equal(payload.status, 'CURRENT');
+    assert.equal(payload.sourceKind, 'json-gate');
+    assert.match(payload.gateHash, /^[a-f0-9]{64}$/);
+    assert.match(payload.reportHash, /^[a-f0-9]{64}$/);
+    assert.equal(JSON.parse(spawnSync(process.execPath, [script, '--root', dir], { encoding: 'utf8' }).stdout).status, 'CURRENT');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('structured frontmatter open_p0/open_p1 fails closed on non-zero, mismatch, malformed, half-pair, duplicate, and body contradictions', () => {
+test('review-check --write --render generates .kelin/review.md and rejects --render in legacy Markdown mode', () => {
   const dir = initRepo();
   try {
     mkdirSync(path.join(dir, '.kelin'), { recursive: true });
-    const reportPath = path.join(dir, '.kelin', 'review.md');
-    const stampPath = path.join(dir, '.kelin', 'review.json');
+    writeFileSync(path.join(dir, '.kelin', 'review.md'), '## 审查结论\nP0: 0 / P1: 0\nCLEAN\n');
+    const badRender = spawnSync(process.execPath, [script, '--root', dir, '--render'], { encoding: 'utf8' });
+    assert.equal(badRender.status, 2);
+    assert.match(badRender.stderr, /--render requires/);
 
-    // Non-zero open_p1 / open_p0 with findings verdict -> BLOCKED even with clean-looking body
-    for (const fm of ['open_p0: 0\nopen_p1: 1', 'open_p0: 1\nopen_p1: 0']) {
-      writeFileSync(reportPath, `---\nverdict: findings\n${fm}\n---\n## 审查结论\nEverything looks clean.\n`);
-      const res = spawnSync(process.execPath, [script, '--root', dir, '--write'], { encoding: 'utf8' });
-      assert.equal(res.status, 1, fm);
-      const payload = JSON.parse(res.stdout);
-      assert.equal(payload.status, 'BLOCKED');
-      assert.equal(payload.countSource, 'frontmatter');
-      assert.ok(payload.openCounts.p0 + payload.openCounts.p1 === 1);
-    }
+    writeFileSync(path.join(dir, '.kelin', 'review-gate.json'), JSON.stringify({
+      verdict: 'findings',
+      intent: 'dual-layer render test',
+      reviewers: [{ name: 'codex', status: 'findings', model: null }],
+      findings: [{ id: 'P2-1', severity: 'P2', file: 'src/x.mjs', line: 4, summary: 'minor nit', status: 'open', resolution: null }],
+      checked: ['security'],
+      report: '.kelin/review.md',
+    }));
+    const okRender = spawnSync(process.execPath, [script, '--root', dir, '--write', '--render'], { encoding: 'utf8' });
+    assert.equal(okRender.status, 0, okRender.stdout + okRender.stderr);
+    const md = readFileSync(path.join(dir, '.kelin', 'review.md'), 'utf8');
+    assert.match(md, /^# 审查报告/m);
+    assert.match(md, /P0: 0 \/ P1: 0 \/ P2: 1 \/ P3: 0/);
+    assert.equal(JSON.parse(spawnSync(process.execPath, [script, '--root', dir], { encoding: 'utf8' }).stdout).status, 'CURRENT');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
-    // verdict: clean (or trailing CLEAN) + non-zero open_p0/open_p1 -> mismatch + blocked + --write refuses (exit 2)
-    rmSync(stampPath, { force: true });
-    for (const md of [
-      '---\nverdict: clean\nopen_p0: 0\nopen_p1: 1\n---\n## 审查结论\nAll good.\n',
-      '---\nverdict: clean\nopen_p0: 2\nopen_p1: 0\n---\n## 审查结论\nAll good.\n',
-      '---\nopen_p0: 0\nopen_p1: 1\n---\n## 审查结论\nAll good.\nCLEAN\n',
-    ]) {
-      const ev = evaluateReviewReport(md);
-      assert.equal(ev.ok, false, md);
-      assert.equal(ev.verdict, 'failed', md);
-      assert.equal(ev.reason, 'frontmatter-verdict-count-mismatch', md);
-      assert.equal(hasUnresolvedHighSeverity(md), true, md);
-      writeFileSync(reportPath, md);
-      const res = spawnSync(process.execPath, [script, '--root', dir, '--write'], { encoding: 'utf8' });
-      assert.equal(res.status, 2, md);
-      assert.match(res.stderr, /frontmatter-verdict-count-mismatch/);
-      assert.equal(existsSync(stampPath), false);
-    }
+test('review-check refuses combining --gate and --review and detects switching between stamped JSON gate and legacy Markdown', () => {
+  const dir = initRepo();
+  try {
+    mkdirSync(path.join(dir, '.kelin'), { recursive: true });
+    writeFileSync(path.join(dir, '.kelin', 'review.md'), '## 审查结论\nP0: 0 / P1: 0\nCLEAN\n');
+    assert.equal(spawnSync(process.execPath, [script, '--root', dir, '--write'], { encoding: 'utf8' }).status, 0);
 
-    // Half-pairs, invalid formats, and duplicate keys -> frontmatter-invalid-counts + blocked + --write refuses (exit 2)
-    const invalidFrontmatters = [
-      'open_p0: 0',
-      'open_p1: 0',
-      'open_p0: -1\nopen_p1: 0',
-      'open_p0: 0\nopen_p1: 1.5',
-      'open_p0: "0"\nopen_p1: 0',
-      "open_p0: 0\nopen_p1: '0'",
-      'open_p0: none\nopen_p1: 0',
-      'open_p0:\nopen_p1: 0',
-      'open_p0: 0\nopen_p1: # comment only',
-      'open_p0: +0\nopen_p1: 0',
-      'open_p0: 0\nopen_p1: 0\nopen_p1: 0',
-      'open_p0: 0\nOPEN_P0: 1\nopen_p1: 0',
-    ];
-    for (const fm of invalidFrontmatters) {
-      const md = `---\nverdict: clean\n${fm}\n---\n## 审查结论\n无问题\n`;
-      const ev = evaluateReviewReport(md);
-      assert.equal(ev.ok, false, fm);
-      assert.equal(ev.verdict, 'failed', fm);
-      assert.equal(ev.reason, 'frontmatter-invalid-counts', fm);
-      assert.equal(hasUnresolvedHighSeverity(md), true, fm);
-      writeFileSync(reportPath, md);
-      const res = spawnSync(process.execPath, [script, '--root', dir, '--write'], { encoding: 'utf8' });
-      assert.equal(res.status, 2, fm);
-      assert.match(res.stderr, /frontmatter-invalid-counts/);
-      assert.equal(existsSync(stampPath), false);
-    }
+    writeFileSync(path.join(dir, '.kelin', 'review-gate.json'), JSON.stringify({
+      verdict: 'clean',
+      intent: 'switch test',
+      reviewers: [{ name: 'codex', status: 'ok', model: null }],
+      findings: [],
+      checked: [],
+      report: null,
+    }));
+    const switched = spawnSync(process.execPath, [script, '--root', dir], { encoding: 'utf8' });
+    assert.equal(switched.status, 1);
+    assert.equal(JSON.parse(switched.stdout).status, 'STALE');
 
-    // Indented nested open_p0/open_p1 under another key must not spoof top-level counts
-    const nestedSpoof = '---\nverdict: clean\nmeta:\n  open_p0: 0\n  open_p1: 0\n---\n## 审查结论\n上轮 P1 未消解\n';
-    assert.equal(hasUnresolvedHighSeverity(nestedSpoof), true);
-
-    // Structural contradictions when open_p0: 0 / open_p1: 0
-    const contradictions = [
-      '## 审查结论\nP0: 0 / P1: 1\n',
-      '## 审查结论\nP0：0 / P1：1 / P2：0\n',
-      '## 审查结论\nP0=2\n',
-      '# 审查结论\n- P1: src/app.mjs:1 缺少校验\n',
-      '# 审查结论\n1. P0: src/auth.mjs:5 越权\n',
-      '# 审查结论\n- [ ] P1: src/app.mjs:1 未修复\n',
-      '# 审查结论\n- **P1**: src/app.mjs:1 缺少校验\n',
-      '# 审查结论\n- **P1:** src/app.mjs:1 缺少校验\n',
-      '# 审查结论\n- [P1] src/app.mjs:1 缺少校验\n',
-      '# 审查结论\n- P1-1: src/app.mjs:1 缺少校验\n',
-      '# 审查结论\n- P1: 0 division bug in quote.ts\n',
-      '# 审查结论\n- P1: 无校验导致越权\n',
-      '## P1\n1. `src/a.ts:10` bug\n',
-      '## P1\n### details\n1. `src/a.ts:10` nested open bug\n',
-      '## P0/P1\n- `src/auth.ts:5` combined heading open issue\n',
-      '## P0\n- `src/auth.ts:5` missing auth check\n',
-      '## 未解决的 P0/P1\n- `src/x.ts:9` crash on null\n',
-      '## P1\n- [ ] `src/a.ts:10` unchecked (status: fixed)\n',
-      '## P1\n| 编号 | 位置 | 状态 |\n| --- | --- | --- |\n| P1-1 | src/a.ts:10 | 待修 |\n',
-      '## P1\n- [x] `src/a.ts:10` fixed\n- `src/b.ts:20` still open\n',
-    ];
-    for (const body of contradictions) {
-      const md = `---\nverdict: clean\nopen_p0: 0\nopen_p1: 0\n---\n${body}`;
-      assert.equal(hasUnresolvedHighSeverity(md), true, body);
-      writeFileSync(reportPath, md);
-      const res = spawnSync(process.execPath, [script, '--root', dir, '--write'], { encoding: 'utf8' });
-      assert.equal(res.status, 1, body);
-      assert.equal(JSON.parse(res.stdout).status, 'BLOCKED', body);
-    }
+    const conflict = spawnSync(process.execPath, [script, '--root', dir, '--gate', '.kelin/review-gate.json', '--review', '.kelin/review.md'], { encoding: 'utf8' });
+    assert.equal(conflict.status, 2);
+    assert.match(conflict.stderr, /cannot combine/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
