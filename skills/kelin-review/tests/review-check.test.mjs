@@ -276,3 +276,69 @@ test('trailing verdict gate blocks title-case English failure, HTML comment bypa
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('hasUnresolvedHighSeverity allows closed retrospective sections and narrative closure summaries while keeping active P0/P1 fail-closed', () => {
+  const dir = initRepo();
+  try {
+    mkdirSync(path.join(dir, '.kelin'), { recursive: true });
+    const reportPath = path.join(dir, '.kelin', 'review.md');
+    const checkWrite = (body) => {
+      writeFileSync(reportPath, body);
+      const res = spawnSync(process.execPath, [script, '--root', dir, '--write'], { encoding: 'utf8' });
+      return { status: res.status, json: res.stdout ? JSON.parse(res.stdout) : null, stderr: res.stderr };
+    };
+
+    // Positive: realistic Chinese/English recaps and closed retrospective sections pass as CURRENT
+    const passCases = [
+      [
+        '## 审查结论（无 P0/P1 问题）',
+        '本轮确认首轮 2 条 P1（嵌套任务与相对路径校验）均已修复，当前 P0/P1 清零，无新增阻塞。',
+        '',
+        '## 已修复问题回顾',
+        '- P1-1：skills/kelin-plan/scripts/check-plan.mjs:110 保留嵌套父任务',
+        '- P1-2：skills/kelin-plan/scripts/check-plan.mjs:79 收紧相对路径判定',
+        '',
+        '## P2/P3 建议',
+        '- P2：补充文档说明',
+        'CLEAN',
+      ].join('\n'),
+      '## 审查结论\n已修复 2 项 P1，P1-1、P1-2 均已关闭，本轮未修改其他模块。\nCLEAN\n',
+      '## Summary\nAll P0/P1 findings have been fixed and verified. Fixed 2 P1 regressions from round 1.\n\n## Resolved Issues\n- P1-1: closed parser edge case\nCLEAN\n',
+      '## 已修复的 P1 问题\n- P1: src/a.mjs:10 补齐空值校验\n\n## 审查结论\n通过\nCLEAN\n',
+    ];
+    for (const body of passCases) {
+      const res = checkWrite(body);
+      assert.equal(res.status, 0, `expected CURRENT for:\n${body}\ngot: ${JSON.stringify(res)}`);
+      assert.equal(res.json?.status, 'CURRENT');
+    }
+
+    // Negative: real unresolved P0/P1, mixed remaining, unchecked box, active counts, and active sections stay BLOCKED
+    const blockCases = [
+      '## 审查结论\n首轮 2 条 P1 已修复，仍有 1 条 P1 待修。\nFINDINGS\n',
+      '## Summary\nFixed 1 P1, 1 P1 remaining.\nFINDINGS\n',
+      '## Summary\nFixed P1-1, found P1-2 in auth handler.\nFINDINGS\n',
+      '## Summary\nP1 修复中，稍后补测。\nFINDINGS\n',
+      '## Summary\nP1 fixed?\nFINDINGS\n',
+      '## Summary\n- P1 fixed buffer overflow crashes on empty input\nFINDINGS\n',
+      '## Summary\nP1: 1 fixed\nFINDINGS\n',
+      '## 已修复问题\n- [ ] P1: 漏修空值校验\nFINDINGS\n',
+      '## 已修复问题\n- P1: 1 尚未完成\nFINDINGS\n',
+      '## 已修复问题\n- P1: src/a.mjs:10 阻塞合并\nFINDINGS\n',
+      '## 已修复问题\n- P1: src/a.mjs:10 still open\nFINDINGS\n',
+      '## 已修复问题\n### 未解决\n- P1: src/a.mjs:10 遗漏边界\nFINDINGS\n',
+      '## 已修复问题\n## 审查结论\n- P1: src/a.mjs:10 缺失校验\nFINDINGS\n',
+      '## 未修复的 P1\n- P1: src/a.mjs:10 缺失校验\nFINDINGS\n',
+      '## Findings\n- P1 已修复\nFINDINGS\n',
+      '## P1\n- src/a.mjs:10 缺失校验\nFINDINGS\n',
+      '## 问题\n- P0/P1 已修复\nFINDINGS\n',
+      '## 历史问题\n- P1: src/a.mjs:10 遗留空值风险\nFINDINGS\n',
+    ];
+    for (const body of blockCases) {
+      const res = checkWrite(body);
+      assert.equal(res.status, 1, `expected BLOCKED for:\n${body}\ngot: ${JSON.stringify(res)}`);
+      assert.equal(res.json?.status, 'BLOCKED');
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

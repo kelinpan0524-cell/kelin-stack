@@ -409,6 +409,27 @@ test('mode setup previews read-only, applies idempotently and supports --with-ve
   assert.equal(rpReady.checks.find((c) => c.id === 'review-policy')?.status, 'ready');
   assert.equal(rpReady.actions.length, 0);
 
+  // Dormant safety mode surfaces copyable enable command without modifying ~/.kelin/safety.mode
+  const isoHome = await mkdtemp(path.join(tmpdir(), 'kelin-setup-home-'));
+  const expectedEnable = 'mkdir -p ~/.kelin && echo relaxed > ~/.kelin/safety.mode';
+  const envOff = { ...process.env, HOME: isoHome };
+  delete envOff.KELIN_SAFETY;
+  const offJson = JSON.parse(execFileSync(process.execPath, [script, 'setup', '--host', 'antigravity', '--root', root], { encoding: 'utf8', env: envOff }));
+  const offSafety = offJson.checks.find((c) => c.id === 'safety');
+  assert.equal(offSafety?.status, 'off');
+  assert.equal(offSafety?.enableCommand, expectedEnable);
+  assert.ok(offSafety?.detail.includes(expectedEnable));
+  assert.ok(offJson.nextSteps.some((step) => step.includes(expectedEnable)));
+  assert.equal(existsSync(path.join(isoHome, '.kelin', 'safety.mode')), false);
+
+  await mkdir(path.join(isoHome, '.kelin'), { recursive: true });
+  await writeFile(path.join(isoHome, '.kelin', 'safety.mode'), 'relaxed\n');
+  const onJson = JSON.parse(execFileSync(process.execPath, [script, 'setup', '--host', 'antigravity', '--root', root], { encoding: 'utf8', env: envOff }));
+  const onSafety = onJson.checks.find((c) => c.id === 'safety');
+  assert.equal(onSafety?.status, 'relaxed');
+  assert.equal(onSafety?.enableCommand, undefined);
+  assert.equal(onJson.nextSteps.some((step) => step.includes(expectedEnable)), false);
+
   // In-repo REVIEW.md symlink must not break default setup; dangling outside symlink fails before any writes
   const linkRepo = await mkdtemp(path.join(tmpdir(), 'kelin-mode-rplink-'));
   await mkdir(path.join(linkRepo, 'docs'), { recursive: true });
