@@ -207,13 +207,14 @@ export function hasUnresolvedHighSeverity(markdown) {
   const explicitTableCellRe = /^\|.*\|\s*(?:已修复|已解决|已关闭|fixed|resolved|closed|wontfix|dismissed)\s*\|/i;
   const explicitStatusFieldRe = /(?:^|[\s|;；,，(（\[【])(?:状态|status)\s*[:：]\s*(?:已修复|已解决|已关闭|fixed|resolved|closed|wontfix|dismissed)(?=$|[\s|;；,，)）\]】.。])/i;
   const leadingTagRe = /^(?:[-*+]|\d+\.)\s*(?:\[|【)\s*(?:已修复|已解决|已关闭|fixed|resolved|closed|wontfix|dismissed)\s*(?:\]|】)(?:\s|$|:|：)/i;
-  const openCueRe = /(?:未修(?!改)|未解决|待修|待解决|待处理|未关闭|仍未|仍有|尚未|尚存|还剩|剩余|(?<!无(?:新增)?|不|非)阻塞|\b(?:unresolved|unfixed|open|remaining|remains|pending|blocking|not\s+(?:yet\s+)?(?:fixed|resolved|closed))\b)/i;
-  const closedHeadingRe = /(?:已修复|已关闭|已解决|修复回顾|修复记录|复审回顾|已闭环|\b(?:resolved|closed|fixed|remediated)\b)/i;
+  const openCueRe = /(?:未修(?!改)|未解决|待修|待解决|待处理|未关闭|仍未|仍有|尚未|尚存|还剩|剩余|(?<!无(?:新增)?|不|非)阻塞|(?<!无|没有|未发现)新增\s*(?:P[01]|问题|发现|回归|阻塞)|修完后|修复后|解决后|并非全部|尚未全部|部分(?:\s*P[01]|(?:已)?(?:修复|解决|关闭))|仅(?:部分|已?(?:修复|解决|关闭)(?:了)?)\s*(?:\d+\s*(?:个|条|项)?\s*)?P[01]|仍需|需(?:要)?(?:先)?(?:修复|解决)|须(?:先)?(?:修复|解决)|\b(?:unresolved|unfixed|open|remaining|remains|pending|blocking|not\s+(?:all|every|yet)|not\s+(?:yet\s+)?(?:fixed|resolved|closed)|partially\s+(?:fixed|resolved|closed)|only\s+(?:some|part|partially|[1-9]\d*\s+of\s+[1-9]\d*)|some\s+P[01]|haven't|hasn't|isn't|aren't|wasn't|weren't|won't|can't|cannot|didn't|doesn't|don't)\b)/i;
+  const closedHeadingRe = /(?:已修复|已关闭|已解决|修复回顾|修复记录|已闭环|\b(?:resolved|closed|fixed|remediated)\b)/i;
+  const mixedNewHeadingRe = /(?:(?<!无|没有|未发现)新增|新发现|回归|与(?:问题|发现|阻塞)|\b(?:new|added|regressions?)\b|\band\s+(?:findings?|issues?|blockers?)\b)/i;
   const activeHeadingRe = /(?:未修(?!改)|未解决|待修|待解决|待处理|问题|发现|(?<!无(?:新增)?|不|非)阻塞|\b(?:p[01]|findings?|issues?|problems?|blockers?|open|unresolved|pending)\b)/i;
   const p01List = 'P[01](?:[-:]\\d+)?(?:\\s*[/、和及,&]\\s*P[01](?:[-:]\\d+)?)*';
   const parensSafe = '(?:\\s*[（(](?:(?:P[01](?:[-:]\\d+)?(?:\\s*[/、,]\\s*P[01](?:[-:]\\d+)?)*)|(?:(?![Pp][01]\\b)[^（）()\\n]){1,80})[）)])?';
-  const zhClosedAfterRe = new RegExp(`\\b${p01List}(?:\\s*(?:问题|发现|缺陷|阻塞项?|回归|项|条|个))?${parensSafe}\\s*(?:(?:(?:均|都)?已(?:全部|彻底)?|全部已?)(?:修复|解决|关闭|消除|闭环|驳回|清零)|清零|已清零|修完|处理完毕)(?!中|方案|计划|建议|\\s*[?？])`, 'gi');
-  const zhClosedBeforeRe = new RegExp(`(?:(?:均|都)?已(?:全部|彻底)?|全部已?)(?:修复|解决|关闭|消除|清零|驳回)(?:了)?\\s*(?:首轮|上一轮|上轮|历史|全部|所有|上述|以下)?\\s*(?:\\d+\\s*(?:个|条|项)\\s*)?${p01List}(?:\\s*(?:问题|发现|缺陷|阻塞项?|回归|项|条|个))?(?!\\s*[?？])`, 'gi');
+  const zhClosedAfterRe = new RegExp(`\\b${p01List}(?:\\s*(?:问题|发现|缺陷|阻塞项?|回归|项|条|个))?${parensSafe}\\s*(?:(?:(?:均|都)?已(?:全部|彻底)?|全部已?)(?:修复|解决|关闭|消除|闭环|驳回|清零|修完)|清零|已清零|处理完毕)(?!后|再|前|之前|中|方案|计划|建议|\\s*[?？])`, 'gi');
+  const zhClosedBeforeRe = new RegExp(`(?:(?:均|都)?已(?:全部|彻底)?|全部已?)(?:修复|解决|关闭|消除|清零|驳回|修完)(?:了)?\\s*(?:首轮|上一轮|上轮|历史|全部|所有|上述|以下)?\\s*(?:\\d+\\s*(?:个|条|项)\\s*)?${p01List}(?:\\s*(?:问题|发现|缺陷|阻塞项?|回归|项|条|个))?(?!后|再|前|之前|中|方案|计划|建议|\\s*[?？])`, 'gi');
   const enClosedBeforeRe = new RegExp(`\\b(?:fixed|resolved|closed|cleared|addressed|eliminated|dismissed)\\s+(?:all\\s+)?(?:(?:round\\s*\\d+|prior|previous|earlier|existing|reported)\\s+)?(?:\\d+\\s+)?${p01List}(?:\\s+(?:issues?|findings?|bugs?|regressions?|blockers?|items?))?\\b(?!\\s*\\?)`, 'gi');
   const enClosedAfterRe = new RegExp(`(?:\\ball\\s+)?\\b${p01List}(?:\\s+(?:issues?|findings?|bugs?|regressions?|blockers?|items?))?(?:\\s+from\\s+round\\s*\\d+)?\\s+(?:(?:(?:are|were|have\\s+been|has\\s+been)\\s+)?(?:all\\s+)?(?:fixed|resolved|closed|cleared|addressed|eliminated|dismissed))(?=$|[.,;:)）\\]】，。；]|\\s+(?:in|by|via|on|with|and|from|after|before|at)\\b)`, 'gi');
   const scrubZeroP01 = (text) => text
@@ -234,13 +235,13 @@ export function hasUnresolvedHighSeverity(markdown) {
       const level = heading[1].length;
       const title = heading[2];
       if (/\bP[01]\s*[:=]\s*[1-9]\d*\b/i.test(title)) return true;
-      if (closedHeadingRe.test(title) && !openCueRe.test(title)) {
+      if (closedHeadingRe.test(title) && !openCueRe.test(title) && !mixedNewHeadingRe.test(title)) {
         sectionKind = 'closed';
         closedLevel = level;
         continue;
       }
       const scrubbedTitle = scrubZeroP01(title);
-      if (activeHeadingRe.test(scrubbedTitle) || openCueRe.test(scrubbedTitle)) {
+      if (activeHeadingRe.test(scrubbedTitle) || openCueRe.test(scrubbedTitle) || mixedNewHeadingRe.test(scrubbedTitle)) {
         sectionKind = 'active';
         closedLevel = 0;
       } else if (sectionKind !== 'closed' || level <= closedLevel) {

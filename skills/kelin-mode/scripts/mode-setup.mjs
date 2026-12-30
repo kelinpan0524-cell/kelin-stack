@@ -195,14 +195,16 @@ export function runSetup({ root = process.cwd(), host = '', apply = false, withV
   const safetyFile = path.join(homedir(), '.kelin', 'safety.mode');
   const safetyVal = safetyEnv || (existsSync(safetyFile) ? readFileSync(safetyFile, 'utf8').trim().toLowerCase() : '');
   const safetyMode = safetyVal || 'off';
-  const safetyEnableCmd = 'mkdir -p ~/.kelin && echo relaxed > ~/.kelin/safety.mode';
+  const safetyEnableCmd = safetyEnv === 'off'
+    ? 'unset KELIN_SAFETY && mkdir -p ~/.kelin && echo relaxed > ~/.kelin/safety.mode'
+    : 'mkdir -p ~/.kelin && echo relaxed > ~/.kelin/safety.mode';
   const safetyDormant = safetyMode === 'off';
   pushCheck(
     'safety',
     safetyMode,
     safetyDormant
-      ? `PreToolUse 安全模式=off（当前休眠，未拦截高危命令；可选启用 relaxed 仅提示或 strict 强拦：${safetyEnableCmd}）`
-      : `PreToolUse 安全模式=${safetyMode}（relaxed 仅提示，strict 强拦；设 off 可关闭）`,
+      ? `PreToolUse 安全模式=off（当前休眠，未拦截高危命令；可选启用 relaxed 拦灾难级并提示高危，strict 强拦高危：${safetyEnableCmd}）`
+      : `PreToolUse 安全模式=${safetyMode}（relaxed 拦灾难级并提示高危，strict 强拦高危；设 off 可关闭）`,
     safetyDormant ? { enableCommand: safetyEnableCmd } : {},
   );
 

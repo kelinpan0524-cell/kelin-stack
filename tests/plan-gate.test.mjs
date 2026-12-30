@@ -698,6 +698,24 @@ test('check-plan preserves nested parent tasks, rejects relative source paths, T
   const cgBadDep = colonlessGroup.replace('depends: T1', 'depends: T99');
   assert.ok(validatePlanMarkdown(cgBadDep, 'standard').problems.some((p) => p.includes('unknown dependency t99')));
 
+  // P1-1e: Colon-less group header with plain non-ID child tasks keeps each child distinct and enforces dep/verify gates
+  const colonlessPlainChildren = validPlan.replace(
+    '- [ ] 单元 1：流式写入 / 依赖：无 / 验证：`node test/stream.test.mjs`\n- [ ] 单元 2：接导出入口 / 依赖：单元 1 / 验证：`node test/export.test.mjs`',
+    [
+      '- 第一阶段',
+      '  - 流式写入 / 依赖：无 / 验证：`npm test`',
+      '  - 接导出入口 / 依赖：T99 / 验证：`npm test`',
+    ].join('\n'),
+  );
+  const cpcRes = validatePlanMarkdown(colonlessPlainChildren, 'standard');
+  assert.equal(cpcRes.ok, false);
+  assert.equal(cpcRes.taskItems, 2);
+  assert.ok(cpcRes.problems.some((p) => p.includes('unknown dependency t99')));
+  const colonlessPlainValid = colonlessPlainChildren.replace('依赖：T99', '依赖：t1');
+  const cpvRes = validatePlanMarkdown(colonlessPlainValid, 'standard');
+  assert.equal(cpvRes.ok, true, JSON.stringify(cpvRes.problems));
+  assert.equal(cpvRes.taskItems, 2);
+
   // P1-2: Bare relative source/doc paths are rejected as verification commands, while shell scripts and executables with args pass
   for (const relPath of ['./src/export.mjs', './src/utils', './README.md', './src/export.mjs --dry-run']) {
     const bareRel = validPlan.replace(
@@ -738,11 +756,19 @@ test('check-plan preserves nested parent tasks, rejects relative source paths, T
   assert.equal(validatePlanMarkdown(tableBase.replace('| `npm test` |', '| TBD |'), 'standard').ok, false);
   assert.ok(validatePlanMarkdown(tableBase.replace('| none |', '| TBD |'), 'standard').problems.some((p) => p.includes('unknown dependency tbd')));
 
-  // P2-4: Empty description cell in table task row is caught even when ID/Depends/Verify are populated
+  // P2-4: Empty description cell in table task row is caught even when ID/Owner/Depends/Verify are populated
   const emptyDescRow = tableBase.replace('| T1 | Build writer | none | `npm test` |', '| T1 |   | none | `npm test` |');
   const emptyDescRes = validatePlanMarkdown(emptyDescRow, 'standard');
   assert.equal(emptyDescRes.ok, false);
   assert.ok(emptyDescRes.problems.some((p) => p.includes('task 1 is empty')));
+
+  const ownerMaskRow = tableBase
+    .replace('| ID | Step | Depends | Verify |', '| ID | Task | Owner | Depends | Verify |')
+    .replace('| --- | --- | --- | --- |', '| --- | --- | --- | --- | --- |')
+    .replace('| T1 | Build writer | none | `npm test` |', '| T1 |   | alice | none | `npm test` |');
+  const ownerMaskRes = validatePlanMarkdown(ownerMaskRow, 'standard');
+  assert.equal(ownerMaskRes.ok, false);
+  assert.ok(ownerMaskRes.problems.some((p) => p.includes('task 1 is empty')));
 
   // 3-column table without separate ID column still accepts populated Step column and rejects empty Step
   const threeColTable = tableBase

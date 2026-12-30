@@ -108,8 +108,10 @@ const isTableSeparator = (line) => {
 
 const indentWidth = (ws) => ws.replace(/\t/g, '    ').length;
 
-const isIndependentTask = (entry) => entry.isCheckbox || hasExplicitTaskId(entry.text);
 const META_BULLET_RE = /^(?:依赖|depends?(?:\s+on)?|deps?|验证|验收|核验|verify|verification|check)\s*[:：]/i;
+const isIndependentTask = (entry) => entry.isCheckbox
+  || hasExplicitTaskId(entry.text)
+  || (!META_BULLET_RE.test(entry.text) && (hasVerificationMethod(entry.text) || DEP_RE.test(entry.text)));
 
 const splitTopGroups = (entries) => {
   const groups = [];
@@ -251,10 +253,15 @@ const parseTaskItem = (item, index) => {
     const depCol = tableColumnIndex(item.headers, /(?:依赖|depends?(?:\s+on)?|deps?|前置)/i);
     const verifyCol = tableColumnIndex(item.headers, /(?:验证|验收|核验|测试|verify|verification|test|check)/i);
     const metaCols = new Set([idCol, depCol, verifyCol].filter((i) => i >= 0));
+    const descCol = item.headers.findIndex(
+      (h, idx) => !metaCols.has(idx) && /(?:^(?:任务|步骤|内容|事项|说明|描述|改动|工作项|task|tasks?|step|steps?|work(?:\s+item)?|item|description|summary|action|change|deliverable)$|任务(?:内容|描述|说明)|(?:实现|改动)(?:内容|步骤))/i.test(h),
+    );
     const hasOtherCols = item.headers.some((_, idx) => !metaCols.has(idx));
-    const contentCells = hasOtherCols
-      ? item.cells.filter((_, idx) => !metaCols.has(idx) && item.cells[idx])
-      : item.cells.filter((_, idx) => idx !== depCol && idx !== verifyCol && item.cells[idx]);
+    const contentCells = descCol >= 0
+      ? [(item.cells[descCol] || '').trim()].filter(Boolean)
+      : hasOtherCols
+        ? item.cells.filter((_, idx) => !metaCols.has(idx) && item.cells[idx])
+        : item.cells.filter((_, idx) => idx !== depCol && idx !== verifyCol && item.cells[idx]);
     const isEmpty = !contentCells.length;
     const rawId = idCol >= 0 && item.cells[idCol] ? item.cells[idCol] : '';
     const firstNonEmpty = item.cells.find((c) => c) || '';

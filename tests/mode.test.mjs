@@ -430,6 +430,14 @@ test('mode setup previews read-only, applies idempotently and supports --with-ve
   assert.equal(onSafety?.enableCommand, undefined);
   assert.equal(onJson.nextSteps.some((step) => step.includes(expectedEnable)), false);
 
+  const envExplicitOff = { ...envOff, KELIN_SAFETY: 'off' };
+  const expectedEnvOffEnable = `unset KELIN_SAFETY && ${expectedEnable}`;
+  const envOffJson = JSON.parse(execFileSync(process.execPath, [script, 'setup', '--host', 'antigravity', '--root', root], { encoding: 'utf8', env: envExplicitOff }));
+  const envOffSafety = envOffJson.checks.find((c) => c.id === 'safety');
+  assert.equal(envOffSafety?.status, 'off');
+  assert.equal(envOffSafety?.enableCommand, expectedEnvOffEnable);
+  assert.ok(envOffJson.nextSteps.some((step) => step.includes(expectedEnvOffEnable)));
+
   // In-repo REVIEW.md symlink must not break default setup; dangling outside symlink fails before any writes
   const linkRepo = await mkdtemp(path.join(tmpdir(), 'kelin-mode-rplink-'));
   await mkdir(path.join(linkRepo, 'docs'), { recursive: true });

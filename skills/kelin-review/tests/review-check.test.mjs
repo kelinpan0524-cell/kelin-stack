@@ -305,6 +305,7 @@ test('hasUnresolvedHighSeverity allows closed retrospective sections and narrati
       '## 审查结论\n已修复 2 项 P1，P1-1、P1-2 均已关闭，本轮未修改其他模块。\nCLEAN\n',
       '## Summary\nAll P0/P1 findings have been fixed and verified. Fixed 2 P1 regressions from round 1.\n\n## Resolved Issues\n- P1-1: closed parser edge case\nCLEAN\n',
       '## 已修复的 P1 问题\n- P1: src/a.mjs:10 补齐空值校验\n\n## 审查结论\n通过\nCLEAN\n',
+      '## 审查结论\n首轮 2 条 P1 已修复，无新增阻塞，仅剩 P2/P3 建议。\nCLEAN\n',
     ];
     for (const body of passCases) {
       const res = checkWrite(body);
@@ -332,6 +333,23 @@ test('hasUnresolvedHighSeverity allows closed retrospective sections and narrati
       '## P1\n- src/a.mjs:10 缺失校验\nFINDINGS\n',
       '## 问题\n- P0/P1 已修复\nFINDINGS\n',
       '## 历史问题\n- P1: src/a.mjs:10 遗留空值风险\nFINDINGS\n',
+      '## 复审回顾\nsrc/export.ts:42 P1 新增回归，空文件导出时进程崩溃\nFINDINGS\n',
+      '## 已修复问题与新增发现\n- P1: src/export.ts:42 空文件导出崩溃\nFINDINGS\n',
+      '## Resolved and New Findings\n- P1: src/export.ts:42 crash on empty export\nFINDINGS\n',
+      '## 已修复问题\n### 新增\n- P1: src/export.ts:42 新回归\nFINDINGS\n',
+      '## 审查结论\nsrc/export.ts:42 P1 修完后再合并。当前空文件导出会崩溃。\nFINDINGS\n',
+      '## 审查结论\nP1 全部修完后再合并。\nFINDINGS\n',
+      '## 审查结论\n并非全部 P1 已修复。\nFINDINGS\n',
+      '## 审查结论\n部分已修复 P1。\nFINDINGS\n',
+      '## 审查结论\n须先修复 P1 才能发版。\nFINDINGS\n',
+      '## Summary\nNot all P1 issues have been resolved.\nFINDINGS\n',
+      '## Summary\nOnly 1 of 2 P1 issues fixed.\nFINDINGS\n',
+      '## Summary\nPartially fixed P1 regression.\nFINDINGS\n',
+      '## 审查结论\n部分 P1 已修复。\nFINDINGS\n',
+      '## 审查结论\n仅修复了 1 条 P1。\nFINDINGS\n',
+      '## Summary\nSome P1 issues were fixed.\nFINDINGS\n',
+      "## Summary\nHaven't fixed P1 yet.\nFINDINGS\n",
+      '## 已修复问题\n- P1: 新增回归，空文件导出崩溃\nFINDINGS\n',
     ];
     for (const body of blockCases) {
       const res = checkWrite(body);
