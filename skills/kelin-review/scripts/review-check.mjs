@@ -89,10 +89,12 @@ const FAILED_FM_VERDICTS = new Set(['failed', 'fail', 'error', 'timeout']);
 const FAILURE_DECLARATION_RE = /^\s*#{0,6}\s*(审查失败|review\s+failure)\s*[:：]/im;
 const TABLE_SEP_RE = /^\|?[\s:-]+\|[\s|:-]*$/;
 const HR_RE = /^[-*_]{3,}$/;
-const ACTIVE_COUNT_RE = /\bP[01]\s*[:=]\s*[1-9]\d*\b/i;
+const ACTIVE_COUNT_RE = /\bP[01]\s*[:=：]\s*[1-9]\d*\b/i;
 const ACTIVE_HIGH_HEADING_RE = /^#{1,6}\s*(?:未解决的?\s*)?P[01](?:\s*[/、,]\s*P[01])*\b/i;
 const SUMMARY_HEADING_RE = /^#{1,6}\s*P0\s*(?:[-–—~]\s*P[23]|[/、,]\s*P1\s*[/、,]\s*P[23])\b/i;
-const ZERO_PLACEHOLDER_RE = /^(?:[-*+]\s*)?(?:(?:P[01](?:\s*[/、,]\s*P[01])*\s*[:=：]\s*)?(?:[(（]\s*)?(?:无|没有|none|0|n\/a)(?:\s*[)）])?[。.]?|P[01]\s*[:=]\s*0(?:\s*[/、,]\s*P[01]\s*[:=]\s*0)*)$/i;
+const ZERO_PLACEHOLDER_RE = /^(?:[-*+]\s*)?(?:(?:P[01](?:\s*[/、,]\s*P[01])*\s*[:=：]\s*)?(?:[(（]\s*)?(?:无|没有|none|0|n\/a)(?:\s*[)）])?[。.]?|P[01]\s*[:=：]\s*0(?:\s*[/、,]\s*P[01]\s*[:=：]\s*0)*)$/i;
+const HIGH_LIST_ITEM_RE = /^(?:[-*+](?:\s*\[\s\])?|\d+[.)])\s+(?:\*\*|__|`)?(?:(?:\[|【)\s*P[01](?:[-:]\d+)?(?:\s*[/、,]\s*P[01])*\s*(?:\]|】)(?:\*\*|__|`)?(?:\s*[:：])?(\s*.*)|P[01](?:[-:]\d+)?(?:\s*[/、,]\s*P[01])*(?:\*\*|__|`)?\s*[:：](?:\*\*|__|`)?(\s*.*))$/i;
+const ZERO_SUMMARY_REST_RE = /^(?:0(?=$|\s*(?:[/、,，;；.。:：(（—–-]|[个条项]|(?:issues?|findings?|blockers?)\b))|(?:无|没有)(?:问题|发现|阻塞|新增)?(?=$|[\s/、,，;；.。:：(（—–-])|(?:none|n\/a)(?:\s+found)?(?=$|[\s/、,，;；.。:：(（—–-]))/i;
 const EXPLICIT_TABLE_CELL_RE = /^\|.*\|\s*(?:已修复|已解决|已关闭|fixed|resolved|closed|wontfix|dismissed)\s*\|/i;
 const EXPLICIT_STATUS_FIELD_RE = /(?:^|[\s|;；,，(（\[【])(?:状态|status)\s*[:：]\s*(?:已修复|已解决|已关闭|fixed|resolved|closed|wontfix|dismissed)(?=$|[\s|;；,，)）\]】.。])/i;
 const LEADING_TAG_RE = /^(?:[-*+]|\d+\.)\s*(?:\[|【)\s*(?:已修复|已解决|已关闭|fixed|resolved|closed|wontfix|dismissed)\s*(?:\]|】)(?:\s|$|:|：)/i;
@@ -132,10 +134,17 @@ const parseFrontmatter = (text) => {
     if (!OK_REVIEWER_STATES.has(status)) failedReviewers.push(`${name.trim()}:${status || 'empty'}`);
   };
 
-  for (const line of lines.slice(1, closeIdx)) {
+  const fmLines = lines.slice(1, closeIdx);
+  let rootIndent = Infinity;
+  for (const line of fmLines) {
+    const trimmed = line.trim();
+    if (trimmed && !trimmed.startsWith('#')) rootIndent = Math.min(rootIndent, /^[ \t]*/.exec(line)[0].length);
+  }
+  for (const line of fmLines) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
-    if (/^[ \t]+/.test(line)) {
+    const indent = /^[ \t]*/.exec(line)[0].length;
+    if (indent > rootIndent || (blockKey && /^-\s/.test(trimmed))) {
       if (blockKey === 'reviewers') {
         const pair = /^(?:-\s*)?([^:#\s][^:#]*?)\s*:\s*(.*)$/.exec(trimmed);
         if (pair) checkReviewerPair(pair[1], pair[2].replace(/\s+#.*$/, ''));
@@ -234,6 +243,8 @@ export function hasUnresolvedHighSeverity(markdown) {
   if (fm.countsPresent) {
     if (!fm.countsValid || fm.openP0 > 0 || fm.openP1 > 0) return true;
     const lines = clean.split(/\r?\n/);
+    let lastNonEmptyIdx = lines.length - 1;
+    while (lastNonEmptyIdx >= 0 && !lines[lastNonEmptyIdx].trim()) lastNonEmptyIdx -= 1;
     let highSectionLevel = 0;
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i].trim();
@@ -245,14 +256,16 @@ export function hasUnresolvedHighSeverity(markdown) {
         continue;
       }
       const heading = /^(#{1,6})(?:\s|$)/.exec(line);
-      if (heading) {
-        if (heading[1].length <= highSectionLevel) highSectionLevel = 0;
-        continue;
+      if (heading) { if (heading[1].length <= highSectionLevel) highSectionLevel = 0; continue; }
+      if (highSectionLevel) {
+        if (i === lastNonEmptyIdx && (line === 'CLEAN' || line === 'FINDINGS')) continue;
+        if (line.includes('|') && TABLE_SEP_RE.test((lines[i + 1] || '').trim())) continue;
+        if (ZERO_PLACEHOLDER_RE.test(line) || isClosedLine(line)) continue;
+        return true;
       }
-      if (!highSectionLevel) continue;
-      if (line.includes('|') && TABLE_SEP_RE.test((lines[i + 1] || '').trim())) continue;
-      if (ZERO_PLACEHOLDER_RE.test(line) || isClosedLine(line)) continue;
-      return true;
+      if (isClosedLine(line) || ZERO_PLACEHOLDER_RE.test(line)) continue;
+      const listMatch = HIGH_LIST_ITEM_RE.exec(line);
+      if (listMatch && !ZERO_SUMMARY_REST_RE.test((listMatch[1] ?? listMatch[2] ?? '').trim())) return true;
     }
     return false;
   }

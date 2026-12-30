@@ -316,17 +316,34 @@ test('structured frontmatter open_p0/open_p1 counts allow narrative P0/P1 recaps
     // Positive 3: ## P1 with zero placeholder, closed checkbox/tag/status/table, and ## P0-P3 summary heading
     for (const body of [
       '## P0\n无\n## P1\n无\n',
+      '## P1\nP0：0 / P1：0\n',
       '## P1\n- none\n',
       '## P1\n- [x] src/a.mjs:10 已修复\n- [已关闭] src/b.mjs:20\n- src/c.mjs:30 (status: fixed)\n',
       '## P1\n### details\n- [x] src/a.mjs:10 已修复\n## P2\n1. minor\n',
       '## P1\n| 编号 | 位置 | 状态 |\n| --- | --- | --- |\n| P1-1 | src/a.mjs:10 | 已修复 |\n',
       '## P0-P3 汇总\n上轮 P1 已清零，本轮无新增问题。\n',
+      '## 审查结论\n- P0: 0 / P1: 0 / P2: 2 —— 无阻塞\n- P1: 无（上轮已修）\n- 上轮 P1-1（src/a.mjs:10）已修复验证通过\n- [x] P1: src/a.mjs:10 已修复\n- P1: src/a.mjs:10 (status: fixed)\n',
       '## 审查结论\n示例引用：\n```md\nP1: 1\n## P1\n1. quoted\n```\n<!-- P1: 2 -->\n上轮 P1 已修复。\n',
     ]) {
       const md = `---\nverdict: clean\nopen_p0: 0\nopen_p1: 0\n---\n${body}`;
       assert.equal(evaluateReviewReport(md).ok, true, body);
       assert.equal(hasUnresolvedHighSeverity(md), false, body);
     }
+
+    // Trailing CLEAN/FINDINGS inside an otherwise-empty ## P1 section stays unblocked
+    for (const trail of ['CLEAN', 'FINDINGS']) {
+      const md = `---\nopen_p0: 0\nopen_p1: 0\n---\n## P1\n无\n${trail}\n`;
+      assert.equal(evaluateReviewReport(md).ok, true, trail);
+      assert.equal(hasUnresolvedHighSeverity(md), false, trail);
+    }
+
+    // Uniformly-indented frontmatter preserves reviewer failure & valid count parsing
+    const indentedFail = '---\n  verdict: findings\n  reviewers:\n    codex: timeout\n---\n## 审查结论\n正文\nFINDINGS\n';
+    assert.equal(evaluateReviewReport(indentedFail).ok, false);
+    assert.equal(evaluateReviewReport(indentedFail).reason, 'frontmatter-reviewer-failed');
+    const indentedOk = '---\n  verdict: clean\n  open_p0: 0\n  open_p1: 0\n---\n## 审查结论\n上轮 P1 已修复。\n';
+    assert.equal(evaluateReviewReport(indentedOk).ok, true);
+    assert.equal(hasUnresolvedHighSeverity(indentedOk), false);
 
     // BOM + CRLF support
     const bomCrlfOk = '\uFEFF---\r\nverdict: clean\r\nopen_p0: 0\r\nopen_p1: 0\r\n---\r\n## 审查结论\r\n上轮 P1 已修复。\r\n';
@@ -422,7 +439,17 @@ test('structured frontmatter open_p0/open_p1 fails closed on non-zero, mismatch,
     // Structural contradictions when open_p0: 0 / open_p1: 0
     const contradictions = [
       '## 审查结论\nP0: 0 / P1: 1\n',
+      '## 审查结论\nP0：0 / P1：1 / P2：0\n',
       '## 审查结论\nP0=2\n',
+      '# 审查结论\n- P1: src/app.mjs:1 缺少校验\n',
+      '# 审查结论\n1. P0: src/auth.mjs:5 越权\n',
+      '# 审查结论\n- [ ] P1: src/app.mjs:1 未修复\n',
+      '# 审查结论\n- **P1**: src/app.mjs:1 缺少校验\n',
+      '# 审查结论\n- **P1:** src/app.mjs:1 缺少校验\n',
+      '# 审查结论\n- [P1] src/app.mjs:1 缺少校验\n',
+      '# 审查结论\n- P1-1: src/app.mjs:1 缺少校验\n',
+      '# 审查结论\n- P1: 0 division bug in quote.ts\n',
+      '# 审查结论\n- P1: 无校验导致越权\n',
       '## P1\n1. `src/a.ts:10` bug\n',
       '## P1\n### details\n1. `src/a.ts:10` nested open bug\n',
       '## P0/P1\n- `src/auth.ts:5` combined heading open issue\n',

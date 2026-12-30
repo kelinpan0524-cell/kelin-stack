@@ -1660,12 +1660,22 @@ test('mode advance review->refine enforces structured frontmatter open_p0/open_p
   // Malformed / half-pair counts block review->refine fail-closed
   for (const badFm of ['open_p0: 0', 'open_p0: 0\nopen_p1: "0"', 'open_p0: -1\nopen_p1: 0']) {
     await artifact(root, 'review.md', `---\nverdict: clean\n${badFm}\n---\n## 审查结论\n无问题\n`);
-    assert.equal(run(['advance'], root).code, 1, badFm);
+    const badRes = run(['advance'], root);
+    assert.equal(badRes.code, 1, badFm);
+    assert.match(badRes.stdout, /unresolved P0\/P1/, badFm);
   }
 
-  // Contradiction (open_p0/open_p1 = 0 but open ## P1 section) blocks review->refine
-  await artifact(root, 'review.md', '---\nverdict: clean\nopen_p0: 0\nopen_p1: 0\n---\n## P1\n1. `a.mjs:1` bug\n');
-  assert.equal(run(['advance'], root).code, 1);
+  // Contradictions (open ## P1 section, flat - P1 bullet, fullwidth P1：1) block review->refine
+  for (const body of [
+    '## P1\n1. `a.mjs:1` bug\n',
+    '# 审查结论\n- P1: a.mjs:1 缺少校验\n',
+    '## 审查结论\nP0：0 / P1：1\n',
+  ]) {
+    await artifact(root, 'review.md', `---\nverdict: clean\nopen_p0: 0\nopen_p1: 0\n---\n${body}`);
+    const contraRes = run(['advance'], root);
+    assert.equal(contraRes.code, 1, body);
+    assert.match(contraRes.stdout, /unresolved P0\/P1/, body);
+  }
 
   // Structured open_p0: 0 + open_p1: 0 allows narrative P1 recap without [已关闭] and advances review->refine
   await artifact(
