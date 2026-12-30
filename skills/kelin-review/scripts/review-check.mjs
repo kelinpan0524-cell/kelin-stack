@@ -207,61 +207,24 @@ export function hasUnresolvedHighSeverity(markdown) {
   const explicitTableCellRe = /^\|.*\|\s*(?:已修复|已解决|已关闭|fixed|resolved|closed|wontfix|dismissed)\s*\|/i;
   const explicitStatusFieldRe = /(?:^|[\s|;；,，(（\[【])(?:状态|status)\s*[:：]\s*(?:已修复|已解决|已关闭|fixed|resolved|closed|wontfix|dismissed)(?=$|[\s|;；,，)）\]】.。])/i;
   const leadingTagRe = /^(?:[-*+]|\d+\.)\s*(?:\[|【)\s*(?:已修复|已解决|已关闭|fixed|resolved|closed|wontfix|dismissed)\s*(?:\]|】)(?:\s|$|:|：)/i;
-  const closedHeadingZhRe = /^(?:本轮|首轮|上轮|历史)?(?:已修复|已关闭|已解决|已闭环)(?:的)?(?:\s*P[01](?:\s*[/、,]\s*P[01])*)?(?:\s*(?:问题|发现|缺陷|项|清单))?(?:回顾|记录|摘要)?$/i;
-  const closedHeadingEnRe = /^(?:resolved|closed|fixed|remediated)(?:\s+p[01](?:\s*[/,]\s*p[01])*)?(?:\s+(?:issues?|findings?|defects?|items?|recap|summary))?$/i;
-  const activeHeadingRe = /(?:未修(?!改)|未解决|待修|待解决|待处理|遗留|问题|发现|(?<!无(?:新增)?|不|非)阻塞|(?<!无|没有|未发现)新增|新发现|回归|\b(?:p[01]|findings?|issues?|problems?|blockers?|open|unresolved|pending|new|regressions?)\b)/i;
-  const closedBodyBlockRe = /(?:未修(?!改)|未解决|待修|待解决|待处理|未关闭|仍未|仍有|尚未|尚存|还剩|剩余|遗留|(?<!无(?:新增)?|不|非)阻塞|(?<!无|没有|未发现)新增|新发现|回归(?!测试)|\b(?:open|unresolved|unfixed|remaining|remains|pending|blocking|new|regressions?(?!\s+tests?)|not\s+(?:fixed|resolved|closed))\b)/i;
-  const lineDisqualifiesClauseRe = /(?:但|不过|然而|除非|仍|尚|半|部分|遗留|未(?!发现|修改)|并非|不是|仅(?!剩\s*P[23])|只(?!剩\s*P[23])|待修|待解决|待处理|还剩|剩余|(?<!无(?:新增)?|不|非)阻塞|(?<!无|没有|未发现)新增\s*(?:P[01]|问题|发现|回归|阻塞)|修完后|修复后|解决后|需(?:要)?(?:先)?(?:修复|解决)|须(?:先)?(?:修复|解决)|\b(?:but|however|unless|except|still|yet|not|only|some|partial|partially|half|remain|remaining|remains|open|unresolved|unfixed|pending|blocking|haven't|hasn't|isn't|aren't|wasn't|weren't|won't|can't|cannot|didn't|doesn't|don't)\b)/i;
-  const p01List = 'P[01](?:[-:]\\d+)?(?:\\s*[/、,]\\s*P[01](?:[-:]\\d+)?)*';
-  const zhPrefix = '(?:(?:当前|本轮|首轮|上轮|历史|此前)(?:(?:复审|审查)?(?:确认)?\\s*)?)?(?:(?:所有|全部)\\s*)?(?:\\d+\\s*(?:条|项|个)\\s*)?';
-  const zhZeroClauseRe = new RegExp(`^${zhPrefix}${p01List}(?:\\s*(?:问题|发现|缺陷|项))?\\s*(?:均已|全部已|已全部|皆已|已)?(?:清零|归零)$`, 'i');
-  const zhAllClearedClauseRe = new RegExp(`^${zhPrefix}${p01List}(?:\\s*(?:问题|发现|缺陷|项))?\\s*(?:均已|全部已|已全部|皆已)(?:修复|解决|关闭|闭环|消除)(?:并(?:验证|复审)?(?:通过|关闭))?$`, 'i');
-  const enAllClearedClauseRe = new RegExp(`^all\\s+${p01List}(?:\\s+(?:issues?|findings?|defects?|regressions?|items?))?\\s+(?:(?:are|were|have\\s+been)\\s+)?(?:fixed|resolved|closed|cleared)(?:\\s+and\\s+(?:verified|confirmed))?$`, 'i');
-  const scrubZeroP01 = (text) => text
-    .replace(/\bP0\s*[-–—~]\s*P[123]\b/gi, '')
-    .replace(/\bP[01](?:\s*[/、,]\s*P[01])*\s*[:=]\s*0\b/gi, '')
-    .replace(/\b0\s*(?:个|条|项)?\s*P[01]\b/gi, '')
-    .replace(/(?:无|没有|未发现|\bno\b)\s*(?:未解决的?\s*)?P[01](?:\s*[/、或,]\s*P[01])*(?:\s*(?:问题|发现|findings?|issues?))?/gi, '')
-    .replace(/(?:^|[\s|:-])P[01](?:\s*[/、,]\s*P[01])*\s*(?:\|\s*|[:：]\s*)(?:无|没有|none|0|n\/a)(?:问题|发现)?(?=$|[\s|,.;:!?。；，])/gi, '');
-
-  let sectionKind = 'neutral';
-
   for (const rawLine of clean.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || /^\|?[\s:-]+\|[\s|:-]*$/.test(line)) continue;
-    const heading = /^(#{1,6})\s+(.+?)\s*$/.exec(line);
-    if (heading) {
-      const title = heading[2].trim();
-      if (/\bP[01]\s*[:=]\s*[1-9]\d*\b/i.test(title)) return true;
-      if (closedHeadingZhRe.test(title) || closedHeadingEnRe.test(title)) {
-        sectionKind = 'closed';
-        continue;
-      }
-      const scrubbedTitle = scrubZeroP01(title);
-      sectionKind = activeHeadingRe.test(scrubbedTitle) ? 'active' : 'neutral';
-    }
-
     if (/\bP[01]\s*[:=]\s*[1-9]\d*\b/i.test(line)) return true;
     if (/^[-*+]\s*\[[xX]\]/.test(line)) continue;
-    const isUnchecked = /^[-*+]\s*\[\s\]/.test(line);
     const isClosedItem =
-      !isUnchecked
+      !/^[-*+]\s*\[\s\]/.test(line)
       && (explicitTableCellRe.test(line) || explicitStatusFieldRe.test(line) || leadingTagRe.test(line));
     if (isClosedItem) continue;
-    if (sectionKind === 'closed' && !isUnchecked && !closedBodyBlockRe.test(line)) continue;
 
-    const scrubbed = scrubZeroP01(line);
-    if (!/\bP[01](?:[-:]\d+)?\b/i.test(scrubbed)) continue;
-    if (sectionKind !== 'active' && !isUnchecked && !/[?？]/.test(line) && !lineDisqualifiesClauseRe.test(line)) {
-      const clauses = scrubbed.split(/[。；;!！，]|,\s+(?!P[01]\b)|\.(?=\s+|$)/);
-      const unresolved = clauses.some((rawClause) => {
-        const clause = rawClause.trim().replace(/^(?:[-*+]|\d+\.)\s+/, '').replace(/^\*\*|\*\*$/g, '').trim();
-        if (!clause || !/\bP[01](?:[-:]\d+)?\b/i.test(clause)) return false;
-        return !(zhZeroClauseRe.test(clause) || zhAllClearedClauseRe.test(clause) || enAllClearedClauseRe.test(clause));
-      });
-      if (!unresolved) continue;
-    }
-    return true;
+    const scrubbed = line
+      .replace(/\bP0\s*[-–—~]\s*P[123]\b/gi, '')
+      .replace(/\bP[01](?:\s*[/、,]\s*P[01])*\s*[:=]\s*0\b/gi, '')
+      .replace(/\b0\s*(?:个|条|项)?\s*P[01]\b/gi, '')
+      .replace(/(?:无|没有|未发现|\bno\b)\s*(?:未解决的?\s*)?P[01](?:\s*[/、或,]\s*P[01])*(?:\s*(?:问题|发现|findings?|issues?))?/gi, '')
+      .replace(/(?:^|[\s|:-])P[01](?:\s*[/、,]\s*P[01])*\s*(?:\|\s*|[:：]\s*)(?:无|没有|none|0|n\/a)(?:问题|发现)?(?=$|[\s|,.;:!?。；，])/gi, '');
+
+    if (/\bP[01](?:[-:]\d+)?\b/i.test(scrubbed)) return true;
   }
   return false;
 }
