@@ -60,96 +60,288 @@ const stripFenced = (raw) => {
   return out;
 };
 
+const SECTION_MATCHERS = {
+  nonGoals: (t) => /(?:本期不做|不做|非目标|范围外|\bout\s+of\s+scope\b|\bnon[- ]?goals?\b|\bexclusions?\b)/i.test(t),
+  goal: (t) => !SECTION_MATCHERS.nonGoals(t) && /(?:目标|\bgoals?\b|\bobjectives?\b)/i.test(t),
+  acceptance: (t) => /(?:验收标准|验收|完成条件|\bacceptance(?:\s+criteria)?\b|\bdefinition\s+of\s+done\b)/i.test(t),
+  next: (t) => /(?:下一步|\bnext(?:\s+steps?)?\b|\baction\s+items?\b)/i.test(t),
+  tasks: (t) => !SECTION_MATCHERS.next(t) && /(?:任务拆解|任务|拆解|实施|\btasks?\b|\bsteps?\b|\bimplementation(?:\s+plan|\s+steps?)?\b|\bwork\s+items?\b)/i.test(t),
+  risks: (t) => /(?:风险|回滚|\brisks?\b|\brollback\b|\bmitigations?\b)/i.test(t),
+  approach: (t) => /(?:方案|推荐|取舍|\bapproach\b|\boptions?\b|\brecommendation\b|\bproposal\b|\bdesign\b|\btrade[- ]?offs?\b|\barchitecture\b)/i.test(t),
+};
+
+const headingMeta = (line) => {
+  const m = /^(#{1,3})\s+(.+?)\s*$/.exec(line);
+  return m ? { level: m[1].length, title: m[2] } : null;
+};
+
+const NAMED_VERIFY_RE = /(?:验证|验收|核验|verify|verification|check)\s*[:：]\s*\S+/i;
+const CMD_BACKTICK_RE = /^(?:(?:env\s+(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*)?(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:(?:node|npm|npx|pnpm|yarn|bun|deno|python3?|uv|go|cargo|make|bash|sh|zsh|curl|playwright|mvn|gradle|dotnet|swift|xcodebuild|flutter|docker|git|gh|eslint|tsc|ruff|mypy|flake8)\s+\S|(?:pytest|vitest|jest|mocha|rspec)(?:\s|$)|\.\/[A-Za-z0-9._/-]+))/i;
+const TASK_ID_RE = /^(?:(?:单元|任务|step|unit|pr)\s*[#-]?\s*\d+|[A-Za-z]+-\d+|T\d+|U\d+)/i;
+const DEP_RE = /(?:依赖|depends(?:\s+on)?|deps?)\s*[:：]\s*((?:`[^`\n]+`|[^`/|;()（\n）\]—])+)/i;
+const EMPTY_TOKEN_RE = /^(?:无|none|n\/a|tbd|todo|-|—|–|\?)+$/i;
+
+const stripInlineWrap = (s) => String(s || '').trim().replace(/^(?:[*_`]+)|(?:[*_`]+)$/g, '').trim();
+const normalizeId = (token) => stripInlineWrap(token).replace(/[.,;:。，；：]+$/, '').replace(/\s+/g, '').toLowerCase();
+
+const hasConcreteBacktickCmd = (text) => {
+  for (const m of String(text || '').matchAll(/`([^`\n]+)`/g)) {
+    if (CMD_BACKTICK_RE.test(m[1].trim())) return true;
+  }
+  return false;
+};
+
+const hasVerificationMethod = (text) => NAMED_VERIFY_RE.test(text) || hasConcreteBacktickCmd(text);
+const hasExplicitTaskId = (text) => TASK_ID_RE.test(stripInlineWrap(text));
+
+const splitTableRow = (line) => {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  return trimmed.split(/(?<!\\)\|/).map((cell) => cell.replace(/\\\|/g, '|').trim());
+};
+
+const isTableSeparator = (line) => {
+  if (!line || !line.includes('|')) return false;
+  const cells = splitTableRow(line);
+  return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+};
+
+const indentWidth = (ws) => ws.replace(/\t/g, '    ').length;
+
+const collapseListEntries = (entries) => {
+  const out = [];
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    const children = [];
+    let j = i + 1;
+    while (j < entries.length && entries[j].indent > entry.indent) {
+      children.push(entries[j]);
+      j += 1;
+    }
+    if (!children.length) {
+      out.push(entry);
+      continue;
+    }
+    const childrenIndependent = children.some((c) => c.isCheckbox)
+      || (!entry.isCheckbox && /[:：]\s*$/.test(entry.text) && !hasExplicitTaskId(entry.text) && !hasVerificationMethod(entry.text));
+    if (childrenIndependent) {
+      out.push(...collapseListEntries(children));
+    } else {
+      const merged = [entry.text, ...children.map((c) => c.text).filter(Boolean)].filter(Boolean).join(' / ');
+      out.push({ ...entry, text: merged });
+    }
+    i = j - 1;
+  }
+  return out;
+};
+
+const extractSectionItems = (secLines) => {
+  const items = [];
+  let listBuf = [];
+  let listActive = false;
+
+  const flushList = () => {
+    if (!listBuf.length) return;
+    items.push(...collapseListEntries(listBuf));
+    listBuf = [];
+  };
+
+  for (let i = 0; i < secLines.length; i += 1) {
+    const line = secLines[i];
+    if (line.includes('|') && i + 1 < secLines.length && isTableSeparator(secLines[i + 1])) {
+      flushList();
+      listActive = false;
+      const headers = splitTableRow(line);
+      i += 2;
+      while (i < secLines.length && secLines[i].includes('|') && secLines[i].trim()) {
+        const cells = splitTableRow(secLines[i]);
+        items.push({ kind: 'table', headers, cells, text: cells.filter(Boolean).join(' / ') });
+        i += 1;
+      }
+      i -= 1;
+      continue;
+    }
+
+    const topMatch = /^( {0,3})(?:[-*+]|\d+\.)(?:\s+(.*)|\s*)$/.exec(line);
+    const nestedMatch = !topMatch && listActive ? /^((?: {4,}|\t)\s*)(?:[-*+]|\d+\.)(?:\s+(.*)|\s*)$/.exec(line) : null;
+    const match = topMatch || nestedMatch;
+    if (match) {
+      listActive = true;
+      const rawBody = (match[2] || '').trim();
+      const box = /^\[([ xX])\](?:\s+(.*)|\s*)$/.exec(rawBody);
+      listBuf.push({
+        kind: 'list',
+        indent: indentWidth(match[1]),
+        isCheckbox: Boolean(box),
+        text: box ? (box[2] || '').trim() : rawBody,
+      });
+      continue;
+    }
+
+    if (line.trim()) {
+      if (listActive && /^(?: {2,}|\t)\S/.test(line) && listBuf.length && listBuf[listBuf.length - 1].text) {
+        listBuf[listBuf.length - 1].text = `${listBuf[listBuf.length - 1].text} ${line.trim()}`;
+      } else {
+        flushList();
+        listActive = false;
+      }
+    }
+  }
+  flushList();
+  return items;
+};
+
+const tableColumnIndex = (headers, re) => headers.findIndex((h) => re.test(h));
+
+const tableItemText = (item) => {
+  const idCol = tableColumnIndex(item.headers, /^(?:id|#|编号|序号)$/i);
+  if (idCol >= 0 && item.headers.length > 1) {
+    return item.cells.filter((_, idx) => idx !== idCol && item.cells[idx]).join(' / ').trim();
+  }
+  return item.cells.filter(Boolean).join(' / ').trim();
+};
+
+const extractDeps = (rawDep, { fromCell = false } = {}) => {
+  let text = String(rawDep || '');
+  if (!fromCell) {
+    text = text.split(/(?:[,，、\s]+(?:验证|验收|核验|verify|verification|check)\s*[:：])/i)[0];
+    for (const m of text.matchAll(/`([^`\n]+)`/g)) {
+      if (CMD_BACKTICK_RE.test(m[1].trim())) {
+        text = text.slice(0, m.index);
+        break;
+      }
+    }
+    text = text.replace(/[\s,，、;；—–-]+$/, '');
+  }
+  return text
+    .split(/[,，、;；]/)
+    .map(normalizeId)
+    .filter((d) => d && !EMPTY_TOKEN_RE.test(d));
+};
+
+const parseTaskItem = (item, index) => {
+  if (item.kind === 'table') {
+    const idCol = tableColumnIndex(item.headers, /^(?:id|#|编号|序号|单元|任务\s*id|task\s*id|step)$/i);
+    const depCol = tableColumnIndex(item.headers, /(?:依赖|depends?(?:\s+on)?|deps?|前置)/i);
+    const verifyCol = tableColumnIndex(item.headers, /(?:验证|验收|核验|测试|verify|verification|test|check)/i);
+    const contentCells = item.cells.filter((_, idx) => idx !== idCol && item.cells[idx]);
+    const isEmpty = !contentCells.length;
+    const rawId = idCol >= 0 && item.cells[idCol] ? item.cells[idCol] : '';
+    const firstNonEmpty = item.cells.find((c) => c) || '';
+    const labelMatch = TASK_ID_RE.exec(stripInlineWrap(rawId || firstNonEmpty));
+    const id = rawId ? normalizeId(rawId) : (labelMatch ? normalizeId(labelMatch[0]) : `t${index + 1}`);
+    const verifyCell = verifyCol >= 0 ? (item.cells[verifyCol] || '').trim() : '';
+    const verified = (verifyCell.length > 0 && !EMPTY_TOKEN_RE.test(verifyCell)) || hasVerificationMethod(item.text);
+    const depRaw = depCol >= 0 ? (item.cells[depCol] || '') : ((DEP_RE.exec(item.text) || [])[1] || '');
+    return { id, isEmpty, verified, deps: extractDeps(depRaw, { fromCell: depCol >= 0 }) };
+  }
+  const body = item.text.trim();
+  const labelMatch = TASK_ID_RE.exec(stripInlineWrap(body));
+  const id = labelMatch ? normalizeId(labelMatch[0]) : `t${index + 1}`;
+  const depMatch = DEP_RE.exec(body);
+  return { id, isEmpty: !body, verified: hasVerificationMethod(body), deps: extractDeps(depMatch ? depMatch[1] : '') };
+};
+
 export function validatePlanMarkdown(raw, level = 'standard') {
   const text = String(raw);
   const lines = stripFenced(text);
   const problems = [];
-  const heading = (name) => lines.findIndex((line) => /^#{1,3}\s+/.test(line) && line.includes(name));
+  const activeMatchers = level === 'light'
+    ? [SECTION_MATCHERS.goal, SECTION_MATCHERS.acceptance, SECTION_MATCHERS.next, SECTION_MATCHERS.nonGoals]
+    : [SECTION_MATCHERS.goal, SECTION_MATCHERS.acceptance, SECTION_MATCHERS.tasks, SECTION_MATCHERS.risks, SECTION_MATCHERS.nonGoals, SECTION_MATCHERS.approach];
+  const isActiveSection = (title) => activeMatchers.some((fn) => fn(title));
+
+  const h1Idxs = [];
+  const h2Idxs = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const meta = headingMeta(lines[i]);
+    if (!meta) continue;
+    if (meta.level === 1) h1Idxs.push(i);
+    else if (meta.level === 2) h2Idxs.push(i);
+  }
+  const docTitleIdx = h1Idxs.length === 1 && h2Idxs.length >= 2 && h1Idxs[0] < h2Idxs[0] ? h1Idxs[0] : -1;
+
+  const findHeadings = (matcher) => {
+    const out = [];
+    for (let i = 0; i < lines.length; i += 1) {
+      if (i === docTitleIdx) continue;
+      const meta = headingMeta(lines[i]);
+      if (meta && matcher(meta.title)) out.push(i);
+    }
+    return out;
+  };
+
   const sectionLines = (from) => {
     if (from < 0) return [];
-    const next = lines.slice(from + 1).findIndex((line) => /^#{1,3}\s+/.test(line));
-    return lines.slice(from + 1, next < 0 ? undefined : from + 1 + next);
-  };
-  const nonEmptyBody = (from) => sectionLines(from).filter((line) => line.trim() && !/^\s*<!--.*-->\s*$/.test(line));
-  const boxed = (from) => {
-    const items = [];
-    let listActive = false;
-    for (const line of sectionLines(from)) {
-      if (/^ {0,3}(?:[-*+]|\d+\.)\s+/.test(line)) {
-        listActive = true;
-        if (/^ {0,3}- \[[ xX]\]/.test(line)) items.push(line);
-      } else if (/^(?: {4,}|\t)/.test(line)) {
-        if (listActive && /^\s*- \[[ xX]\]/.test(line)) items.push(line);
-      } else if (line.trim()) {
-        listActive = false;
+    const base = headingMeta(lines[from]);
+    const baseLevel = base ? base.level : 1;
+    let end = lines.length;
+    for (let i = from + 1; i < lines.length; i += 1) {
+      const meta = headingMeta(lines[i]);
+      if (!meta) continue;
+      if (meta.level <= baseLevel || isActiveSection(meta.title)) {
+        end = i;
+        break;
       }
     }
-    return items;
+    return lines.slice(from + 1, end);
   };
-  const boxText = (line) => line.replace(/^\s*- \[[ xX]\]\s*/, '').trim();
 
-  const goalIdx = heading('目标');
-  if (goalIdx < 0) problems.push('missing section: 目标');
-  else if (!nonEmptyBody(goalIdx).length) problems.push('empty section: 目标');
+  const nonEmptyBody = (from) => sectionLines(from).filter(
+    (line) => line.trim() && !/^\s*<!--.*-->\s*$/.test(line) && !/^#{1,6}\s+/.test(line),
+  );
 
-  const accIdx = heading('验收标准');
-  const acceptanceRaw = accIdx >= 0 ? boxed(accIdx) : [];
-  const acceptance = acceptanceRaw.filter((line) => boxText(line).length > 0);
-  if (!acceptanceRaw.length) problems.push('验收标准 has no checkbox');
-  else if (acceptance.length < acceptanceRaw.length) problems.push('验收标准 has empty checkbox');
+  const checkSection = (matcher, label) => {
+    const idxs = findHeadings(matcher);
+    if (!idxs.length) {
+      problems.push(`missing section: ${label}`);
+      return [];
+    }
+    if (!idxs.some((idx) => nonEmptyBody(idx).length > 0)) {
+      problems.push(`empty section: ${label}`);
+    }
+    return idxs;
+  };
+
+  checkSection(SECTION_MATCHERS.goal, '目标');
+
+  const accIdxs = findHeadings(SECTION_MATCHERS.acceptance);
+  const acceptanceRaw = accIdxs.flatMap((idx) => extractSectionItems(sectionLines(idx)));
+  const acceptance = acceptanceRaw.filter((item) => (item.kind === 'table' ? tableItemText(item) : item.text).length > 0);
+  if (!acceptanceRaw.length) problems.push('验收标准 has no checkbox or list/table item');
+  else if (acceptance.length < acceptanceRaw.length) problems.push('验收标准 has empty checkbox/item');
 
   let taskItems = 0;
   if (level === 'light') {
-    const nextIdx = heading('下一步');
-    if (nextIdx < 0 || !nonEmptyBody(nextIdx).length) problems.push('missing section: 下一步');
+    const nextIdxs = findHeadings(SECTION_MATCHERS.next);
+    if (!nextIdxs.length || !nextIdxs.some((idx) => nonEmptyBody(idx).length > 0)) {
+      problems.push('missing section: 下一步');
+    }
   } else {
-    for (const name of ['任务拆解', '风险', '本期不做']) {
-      const idx = heading(name);
-      if (idx < 0) problems.push(`missing section: ${name}`);
-      else if (!nonEmptyBody(idx).length) problems.push(`empty section: ${name}`);
-    }
-    const planIdx = heading('方案');
-    const recIdx = heading('推荐');
-    if (planIdx < 0 && recIdx < 0) {
-      problems.push('missing section: 方案与取舍 / 推荐');
-    } else if (!nonEmptyBody(planIdx).length && !nonEmptyBody(recIdx).length) {
-      problems.push('empty section: 方案与取舍 / 推荐');
-    }
+    const taskIdxs = checkSection(SECTION_MATCHERS.tasks, '任务拆解');
+    checkSection(SECTION_MATCHERS.risks, '风险');
+    checkSection(SECTION_MATCHERS.nonGoals, '本期不做');
+    checkSection(SECTION_MATCHERS.approach, '方案与取舍 / 推荐');
 
-    const tasks = heading('任务拆解') >= 0 ? boxed(heading('任务拆解')) : [];
+    const tasks = taskIdxs.flatMap((idx) => extractSectionItems(sectionLines(idx)));
     taskItems = tasks.length;
     if (!tasks.length) {
-      problems.push('任务拆解 has no checkbox');
+      problems.push('任务拆解 has no checkbox or list/table item');
     } else {
-      tasks.forEach((line, index) => {
-        if (!boxText(line)) {
+      const taskNodes = new Map();
+      tasks.forEach((item, index) => {
+        const parsed = parseTaskItem(item, index);
+        if (parsed.isEmpty) {
           problems.push(`task ${index + 1} is empty`);
           return;
         }
-        const hasNamedVerify = /(?:验证|验收|verify)\s*[:：]\s*\S+/i.test(line);
-        if (!hasNamedVerify) {
+        if (!parsed.verified) {
           problems.push(`task ${index + 1} has no verification method`);
         }
-      });
-
-      const taskNodes = new Map();
-      const normalizeId = (token) => token.trim().replace(/\s+/g, '').toLowerCase();
-      tasks.forEach((line, index) => {
-        const body = boxText(line);
-        const labelMatch = /^(?:(?:单元|任务|step|unit|pr)\s*[#-]?\s*\d+|[A-Za-z]+-\d+|T\d+|U\d+)/i.exec(body);
-        const id = labelMatch ? normalizeId(labelMatch[0]) : `t${index + 1}`;
-        if (taskNodes.has(id)) {
-          problems.push(`duplicate task id: ${id}`);
+        if (taskNodes.has(parsed.id)) {
+          problems.push(`duplicate task id: ${parsed.id}`);
           return;
         }
-        const depMatch = /(?:依赖|depends(?:\s+on)?)\s*[:：]\s*([^/|;\n]+)/i.exec(body);
-        const deps = depMatch
-          ? depMatch[1]
-              .split(/[,，、]/)
-              .map(normalizeId)
-              .filter((d) => d && !/^(无|none|-)$/i.test(d))
-          : [];
-        taskNodes.set(id, deps);
+        taskNodes.set(parsed.id, parsed.deps);
       });
 
       for (const [id, deps] of taskNodes) {

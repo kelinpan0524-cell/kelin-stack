@@ -95,7 +95,8 @@ test('mode walks every phase and enforces real artifact gates', async () => {
 
   assert.equal(run(['init', '--mode', 'feature'], root).code, 0);
   assert.equal(run(['advance'], root).code, 0);
-  assert.equal(run(['advance'], root).code, 1);
+  await artifact(root, 'scope.md', '   \n');
+  assert.equal(run(['advance'], root).code, 1, 'empty scope.md placeholder must be blocked');
 
   await artifact(root, 'scope.md', '影响范围：src/a.mjs\n');
   assert.equal(run(['advance'], root).code, 0);
@@ -1397,4 +1398,204 @@ test('light mode blocks substantive risk on route/init/build/verify, enforces au
   ]) {
     assert.equal(isHighRiskPath(p), true, `workflow.mjs must flag ${p} as high-risk`);
   }
+});
+
+test('feature/fix map makes scope.md optional while legacy/audit still require feature-map.json', async () => {
+  for (const mode of ['feature', 'fix']) {
+    const root = await mkdtemp(path.join(tmpdir(), `kelin-opt-scope-${mode}-`));
+    const initJson = JSON.parse(run(['init', '--mode', mode], root).stdout);
+    assert.equal(initJson.next, 'map');
+    assert.deepEqual(initJson.required, []);
+
+    const toMap = run(['advance'], root);
+    assert.equal(toMap.code, 0, toMap.stdout);
+    const mapPayload = JSON.parse(toMap.stdout);
+    assert.equal(mapPayload.phase, 'map');
+    assert.equal(mapPayload.advanced, undefined, 'plain advance keeps single-step response shape');
+
+    const mapStatus = JSON.parse(run(['status'], root).stdout);
+    assert.equal(mapStatus.ok, true);
+    assert.deepEqual(mapStatus.missing, []);
+
+    const toDesign = run(['advance'], root);
+    assert.equal(toDesign.code, 0, toDesign.stdout);
+    assert.equal(JSON.parse(toDesign.stdout).phase, 'design');
+    assert.equal(existsSync(path.join(root, '.kelin', 'scope.md')), false);
+  }
+
+  // Empty scope.md in feature is still cleanly caught
+  const emptyScopeRoot = await mkdtemp(path.join(tmpdir(), 'kelin-empty-scope-'));
+  assert.equal(run(['init', '--mode', 'feature'], emptyScopeRoot).code, 0);
+  assert.equal(run(['advance'], emptyScopeRoot).code, 0);
+  await artifact(emptyScopeRoot, 'scope.md', '  \n');
+  const blockedEmpty = run(['advance'], emptyScopeRoot);
+  assert.equal(blockedEmpty.code, 1);
+  assert.match(blockedEmpty.stdout, /scope\.md \(empty\)/);
+
+  // legacy and audit strictly require valid feature-map.json + map-check.mjs
+  for (const mode of ['legacy', 'audit']) {
+    const root = await mkdtemp(path.join(tmpdir(), `kelin-req-map-${mode}-`));
+    assert.equal(run(['init', '--mode', mode], root).code, 0);
+    assert.equal(run(['advance'], root).code, 0);
+    await artifact(root, 'scope.md', 'src/a.mjs\n');
+    const blocked = run(['advance'], root);
+    assert.equal(blocked.code, 1, `${mode} map must still require feature-map.json`);
+    assert.match(blocked.stdout, /feature-map\.json/);
+  }
+});
+
+test('advance --to supports allowlisted gate-free transitions, records history, supports rewind/resume, and refuses every gated phase', async () => {
+  // 1. Happy path: feature intake -> map -> design via --to design, then rewind & resume
+  const featRoot = await mkdtemp(path.join(tmpdir(), 'kelin-to-feat-'));
+  assert.equal(run(['init', '--mode', 'feature'], featRoot).code, 0);
+  const fastDesign = run(['advance', '--to', 'design'], featRoot);
+  assert.equal(fastDesign.code, 0, fastDesign.stdout);
+  const fastJson = JSON.parse(fastDesign.stdout);
+  assert.equal(fastJson.ok, true);
+  assert.equal(fastJson.phase, 'design');
+  assert.deepEqual(fastJson.advanced, ['map', 'design']);
+  const featState = JSON.parse(await readFile(path.join(featRoot, '.kelin', 'state.json'), 'utf8'));
+  assert.deepEqual(featState.history.map((h) => h.phase), ['intake', 'map', 'design']);
+
+  const resumed = JSON.parse(run(['route', '--task', '继续'], featRoot).stdout);
+  assert.equal(resumed.resume.phase, 'design');
+  assert.equal(run(['rewind', '--reason', 'recheck map'], featRoot).code, 0);
+  assert.equal(JSON.parse(run(['status'], featRoot).stdout).phase, 'map');
+  assert.equal(run(['advance', '--to=design'], featRoot).code, 0);
+  assert.equal(JSON.parse(run(['status'], featRoot).stdout).phase, 'design');
+
+  // 2. Happy path: fix intake -> map -> design and reflect -> done (plus legacy/audit reflect -> done)
+  const fixRoot = await mkdtemp(path.join(tmpdir(), 'kelin-to-fix-'));
+  assert.equal(run(['init', '--mode', 'fix'], fixRoot).code, 0);
+  const fixToDesign = run(['advance', '--to', 'design'], fixRoot);
+  assert.equal(fixToDesign.code, 0, fixToDesign.stdout);
+  assert.deepEqual(JSON.parse(fixToDesign.stdout).advanced, ['map', 'design']);
+
+  for (const mode of ['feature', 'fix', 'legacy', 'audit']) {
+    const reflRoot = await mkdtemp(path.join(tmpdir(), `kelin-to-done-${mode}-`));
+    await artifact(reflRoot, 'state.json', JSON.stringify({
+      runId: `r-${mode}`, mode, phase: 'reflect', history: [{ phase: 'reflect', at: new Date().toISOString() }],
+    }));
+    const toDone = run(['advance', '--to', 'done'], reflRoot);
+    assert.equal(toDone.code, 0, `${mode} reflect --to done failed: ${toDone.stdout}`);
+    assert.equal(JSON.parse(toDone.stdout).phase, 'done');
+    assert.deepEqual(JSON.parse(toDone.stdout).advanced, ['done']);
+    const saved = JSON.parse(await readFile(path.join(reflRoot, '.kelin', 'state.json'), 'utf8'));
+    assert.deepEqual(saved.history.map((h) => h.phase), ['reflect', 'done']);
+  }
+
+  // Legacy audit state at old 'ship' phase migrates to 'reflect' and advances --to done cleanly
+  const migAuditRoot = await mkdtemp(path.join(tmpdir(), 'kelin-to-migaudit-'));
+  await artifact(migAuditRoot, 'state.json', JSON.stringify({ runId: 'ra', mode: 'audit', phase: 'ship', history: [] }));
+  const migDone = run(['advance', '--to', 'done'], migAuditRoot);
+  assert.equal(migDone.code, 0, migDone.stdout);
+  assert.equal(JSON.parse(migDone.stdout).phase, 'done');
+
+  // 3. Intermediate inspect() failure stops immediately at map and records only succeeded steps
+  const failMidRoot = await mkdtemp(path.join(tmpdir(), 'kelin-to-midfail-'));
+  assert.equal(run(['init', '--mode', 'feature'], failMidRoot).code, 0);
+  await artifact(failMidRoot, 'scope.md', '   \n');
+  const midFail = run(['advance', '--to', 'design'], failMidRoot);
+  assert.equal(midFail.code, 1);
+  const midJson = JSON.parse(midFail.stdout);
+  assert.equal(midJson.ok, false);
+  assert.equal(midJson.phase, 'map');
+  assert.deepEqual(midJson.advanced, ['map']);
+  assert.ok(midJson.missing.some((m) => m.includes('scope.md (empty)')));
+  const midState = JSON.parse(await readFile(path.join(failMidRoot, '.kelin', 'state.json'), 'utf8'));
+  assert.equal(midState.phase, 'map');
+  assert.deepEqual(midState.history.map((h) => h.phase), ['intake', 'map']);
+
+  // 4. Refusal to bypass or skip ANY gated phase in feature (zero state mutation)
+  const refuseRoot = await mkdtemp(path.join(tmpdir(), 'kelin-to-refuse-'));
+  assert.equal(run(['init', '--mode', 'feature'], refuseRoot).code, 0);
+  for (const target of ['build', 'verify', 'review', 'refine', 'ship', 'reflect', 'done']) {
+    const res = run(['advance', '--to', target], refuseRoot);
+    assert.equal(res.code, 1, `intake --to ${target} must be refused`);
+    const payload = JSON.parse(res.stdout);
+    assert.equal(payload.ok, false);
+    assert.equal(payload.phase, 'intake');
+    assert.match(payload.error, /^[\x20-\x7E]{1,160}$/);
+    assert.doesNotMatch(payload.error, /[`<>]/);
+  }
+  assert.equal(JSON.parse(run(['status'], refuseRoot).stdout).phase, 'intake');
+
+  // Even when all artifacts for a gated phase are valid, --to MUST NOT bypass gated phases
+  assert.equal(run(['advance', '--to', 'design'], refuseRoot).code, 0);
+  await writeReviewedPlan(refuseRoot, validStandardPlan);
+  for (const [phase, nextTarget] of [
+    ['design', 'build'],
+    ['build', 'verify'],
+    ['verify', 'review'],
+    ['review', 'refine'],
+    ['refine', 'ship'],
+    ['ship', 'reflect'],
+  ]) {
+    assert.equal(JSON.parse(run(['status'], refuseRoot).stdout).phase, phase);
+    if (phase === 'verify') await writeValidAcceptance(refuseRoot);
+    if (phase === 'review') await artifact(refuseRoot, 'review.md', '---\nverdict: clean\n---\n无 P0/P1\n');
+    const refusedSingle = run(['advance', '--to', nextTarget], refuseRoot);
+    assert.equal(refusedSingle.code, 1, `${phase} --to ${nextTarget} must be refused`);
+    const refusedDone = run(['advance', '--to', 'done'], refuseRoot);
+    assert.equal(refusedDone.code, 1, `${phase} --to done must be refused`);
+    assert.equal(JSON.parse(run(['status'], refuseRoot).stdout).phase, phase);
+    assert.equal(run(['advance'], refuseRoot).code, 0, `plain single-step advance must still pass ${phase}`);
+  }
+  assert.equal(JSON.parse(run(['status'], refuseRoot).stdout).phase, 'reflect');
+  assert.equal(run(['advance', '--to', 'done'], refuseRoot).code, 0);
+  assert.equal(JSON.parse(run(['status'], refuseRoot).stdout).phase, 'done');
+
+  // 5. Refusal on legacy/audit map, light, and lightweight playbooks
+  for (const [mode, target] of [
+    ['legacy', 'design'],
+    ['legacy', 'map'],
+    ['audit', 'audit'],
+    ['audit', 'done'],
+    ['light', 'verify'],
+    ['light', 'done'],
+    ['investigate', 'done'],
+    ['prototype', 'done'],
+    ['resume', 'done'],
+    ['babysit', 'done'],
+  ]) {
+    const dir = await mkdtemp(path.join(tmpdir(), `kelin-to-no-${mode}-`));
+    assert.equal(run(['init', '--mode', mode], dir).code, 0);
+    const res = run(['advance', '--to', target], dir);
+    assert.equal(res.code, 1, `${mode} intake --to ${target} must be refused`);
+    assert.equal(JSON.parse(run(['status'], dir).stdout).phase, 'intake');
+  }
+
+  // 6. Malformed/invalid --to arguments, backward/same-phase targets, and active background writer on reflect
+  const badArgsRoot = await mkdtemp(path.join(tmpdir(), 'kelin-to-badargs-'));
+  assert.equal(run(['init', '--mode', 'feature'], badArgsRoot).code, 0);
+  assert.equal(run(['advance', '--to'], badArgsRoot).code, 2);
+  assert.equal(run(['advance', '--to='], badArgsRoot).code, 2);
+  assert.equal(run(['advance', '--to', 'nonexistent'], badArgsRoot).code, 2);
+  assert.equal(run(['advance', '--to', 'map', '--to', 'design'], badArgsRoot).code, 2);
+  assert.equal(run(['advance', '--to', 'design'], badArgsRoot).code, 0);
+  assert.equal(run(['advance', '--to', 'design'], badArgsRoot).code, 1, 'same-phase --to must be refused');
+  assert.equal(run(['advance', '--to', 'intake'], badArgsRoot).code, 1, 'backward --to must be refused');
+
+  // Active background writer lock blocks reflect --to done
+  const writerRoot = await mkdtemp(path.join(tmpdir(), 'kelin-to-writer-'));
+  const fakeHome = await mkdtemp(path.join(tmpdir(), 'kelin-to-home-'));
+  const { realpathSync } = await import('node:fs');
+  await artifact(writerRoot, 'state.json', JSON.stringify({ runId: 'rw', mode: 'feature', phase: 'reflect', history: [] }));
+  const rootHash = createHash('sha256').update(realpathSync(writerRoot)).digest('hex').slice(0, 32);
+  const jobDir = path.join(fakeHome, '.kelin', 'jobs', rootHash);
+  await mkdir(jobDir, { recursive: true });
+  await writeFile(path.join(jobDir, 'writer'), 'a'.repeat(32));
+  let writerBlockedCode = 0;
+  let writerBlockedOut = '';
+  try {
+    writerBlockedOut = execFileSync(process.execPath, [script, 'advance', '--to', 'done', '--root', writerRoot], {
+      encoding: 'utf8',
+      env: { ...process.env, HOME: fakeHome },
+    });
+  } catch (error) {
+    writerBlockedCode = error.status ?? 1;
+    writerBlockedOut = `${error.stdout || ''}${error.stderr || ''}`;
+  }
+  assert.equal(writerBlockedCode, 1, 'active background writer must block reflect --to done');
+  assert.match(writerBlockedOut, /Background writer/);
 });

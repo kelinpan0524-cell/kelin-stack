@@ -7,8 +7,8 @@ import { routeTask } from './mode-route.mjs';
 import { runSetup } from './mode-setup.mjs';
 import {
   assertSafeWriteTarget, hasCrossModuleHint, hasSubstantiveRisk, inspect, loadState, MODES,
-  parseJsonSafe, PHASE_TABLE, phaseMeta, PHASES_BY_MODE, phasesFor, required, resolvePhase,
-  RUN_ARTIFACTS, stageContext, writeStateSafe,
+  parseJsonSafe, PHASE_TABLE, phaseMeta, PHASES_BY_MODE, phasesFor, planAdvancePath, required,
+  resolvePhase, RUN_ARTIFACTS, stageContext, writeStateSafe,
 } from './mode-state.mjs';
 
 export { PHASE_TABLE, PHASES_BY_MODE, phaseMeta, resolvePhase, routeTask, runSetup };
@@ -120,18 +120,61 @@ function main(argv = process.argv.slice(2)) {
     const index = phases.indexOf(state.phase);
     if (index < 0) fail(`Unknown phase: ${state.phase}`, 2);
     if (state.phase === 'done') fail('Already at done');
-    const result = inspect(root, dir, state);
-    if (!result.ready) {
-      const curMeta = phaseMeta(state.phase, state.mode);
-      emit({ ok: false, phase: state.phase, ...stageContext(state.phase, host), missing: result.missing, activeSkills: curMeta.activeSkills, humanSummary: curMeta.humanSummary }, 1);
+    const toFlags = argv.filter((a) => a === '--to' || a.startsWith('--to='));
+    if (toFlags.length > 1) fail('advance accepts at most one --to option', 2);
+    const toEq = argv.find((a) => a.startsWith('--to='));
+    const toIndex = argv.indexOf('--to');
+    const hasTo = toFlags.length === 1;
+    if (!hasTo) {
+      const result = inspect(root, dir, state);
+      if (!result.ready) {
+        const curMeta = phaseMeta(state.phase, state.mode);
+        emit({ ok: false, phase: state.phase, ...stageContext(state.phase, host), missing: result.missing, activeSkills: curMeta.activeSkills, humanSummary: curMeta.humanSummary }, 1);
+      }
+      state.phase = phases[index + 1];
+      if (!Array.isArray(state.history)) state.history = [];
+      state.history.push({ phase: state.phase, at: new Date().toISOString() });
+      writeStateSafe(root, stateFile, state);
+      const nextMeta = phaseMeta(state.phase, state.mode);
+      emit({
+        ok: true, phase: state.phase, ...stageContext(state.phase, host),
+        next: required(state.phase, state.mode), activeSkills: nextMeta.activeSkills,
+        checks: nextMeta.checks, humanSummary: nextMeta.humanSummary,
+      });
     }
-    state.phase = phases[index + 1];
-    state.history.push({ phase: state.phase, at: new Date().toISOString() });
-    writeStateSafe(root, stateFile, state);
+    const targetPhase = toEq ? toEq.slice(5) : (argv[toIndex + 1] || '');
+    if (!targetPhase || targetPhase.startsWith('-')) fail('advance --to requires a target phase', 2);
+    const planned = planAdvancePath(state.mode, state.phase, targetPhase);
+    if (!planned.ok) {
+      if (planned.code === 2) fail(planned.error, 2);
+      const curMeta = phaseMeta(state.phase, state.mode);
+      emit({
+        ok: false, phase: state.phase, target: targetPhase, ...stageContext(state.phase, host),
+        ...(planned.blockedAt ? { blockedAt: planned.blockedAt } : {}),
+        error: planned.error, activeSkills: curMeta.activeSkills, humanSummary: curMeta.humanSummary,
+      }, 1);
+    }
+    if (!Array.isArray(state.history)) state.history = [];
+    const advanced = [];
+    for (const nextPhase of planned.steps) {
+      const result = inspect(root, dir, state);
+      if (!result.ready) {
+        const curMeta = phaseMeta(state.phase, state.mode);
+        emit({
+          ok: false, phase: state.phase, target: targetPhase, ...stageContext(state.phase, host),
+          ...(advanced.length ? { advanced } : {}),
+          missing: result.missing, activeSkills: curMeta.activeSkills, humanSummary: curMeta.humanSummary,
+        }, 1);
+      }
+      state.phase = nextPhase;
+      state.history.push({ phase: state.phase, at: new Date().toISOString() });
+      writeStateSafe(root, stateFile, state);
+      advanced.push(nextPhase);
+    }
     const nextMeta = phaseMeta(state.phase, state.mode);
     emit({
       ok: true, phase: state.phase, ...stageContext(state.phase, host),
-      next: required(state.phase, state.mode), activeSkills: nextMeta.activeSkills,
+      advanced, next: required(state.phase, state.mode), activeSkills: nextMeta.activeSkills,
       checks: nextMeta.checks, humanSummary: nextMeta.humanSummary,
     });
   }
@@ -149,7 +192,7 @@ function main(argv = process.argv.slice(2)) {
     emit({ ok: true, phase: state.phase, ...stageContext(state.phase, host), reason });
   }
 
-  fail('Usage: node mode.mjs setup [--root DIR] [--host antigravity|codex|zcode|workbuddy|hermes] [--apply] [--with-verify-app] [--with-precommit] [--with-review-policy] | route --task "<text>" [--root DIR] | init [--mode feature|fix|legacy|audit|light|investigate|prototype|resume|babysit] [--task "<text>"] [--cross-module] [--root DIR] | status [--root DIR] | advance [--root DIR] | rewind --reason "<why>" [--root DIR]', 2);
+  fail('Usage: node mode.mjs setup [--root DIR] [--host antigravity|codex|zcode|workbuddy|hermes] [--apply] [--with-verify-app] [--with-precommit] [--with-review-policy] | route --task "<text>" [--root DIR] | init [--mode feature|fix|legacy|audit|light|investigate|prototype|resume|babysit] [--task "<text>"] [--cross-module] [--root DIR] | status [--root DIR] | advance [--to PHASE] [--root DIR] | rewind --reason "<why>" [--root DIR]', 2);
 }
 
 if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(path.resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))) {
