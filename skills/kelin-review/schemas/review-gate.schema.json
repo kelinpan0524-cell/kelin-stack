@@ -1,0 +1,120 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "KelinReviewGate",
+  "description": "Strict structured code review gate contract for .kelin/review-gate.json (OpenAI Structured Outputs / codex exec --output-schema compatible).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "verdict",
+    "intent",
+    "reviewers",
+    "findings",
+    "checked",
+    "report"
+  ],
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": ["clean", "findings"]
+    },
+    "intent": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reviewers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "status", "model"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "pass",
+              "passed",
+              "clean",
+              "findings",
+              "failed",
+              "timeout",
+              "error"
+            ]
+          },
+          "model": {
+            "type": ["string", "null"]
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "severity",
+          "file",
+          "line",
+          "summary",
+          "trigger",
+          "impact",
+          "suggestion",
+          "status",
+          "resolution"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["P0", "P1", "P2", "P3"]
+          },
+          "file": {
+            "type": ["string", "null"]
+          },
+          "line": {
+            "type": ["integer", "null"]
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1
+          },
+          "trigger": {
+            "type": ["string", "null"]
+          },
+          "impact": {
+            "type": ["string", "null"]
+          },
+          "suggestion": {
+            "type": ["string", "null"]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["open", "fixed", "dismissed", "wontfix"]
+          },
+          "resolution": {
+            "type": ["string", "null"]
+          }
+        }
+      }
+    },
+    "checked": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "report": {
+      "type": ["string", "null"]
+    }
+  }
+}
