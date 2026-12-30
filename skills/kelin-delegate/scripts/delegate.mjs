@@ -101,7 +101,7 @@ export function buildCodexArgs({
     'exec',
     '--skip-git-repo-check',
     '-m', resolvedModel,
-    '-c', `model_reasoning_effort="${resolvedEffort}"`,
+    '--effort', resolvedEffort,
     ...sandboxFor(role, 'codex'),
     '-C', workspace,
   ];

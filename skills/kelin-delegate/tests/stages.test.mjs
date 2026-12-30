@@ -66,7 +66,7 @@ test('dispatch actually uses stage model, effort and limits without persisting o
   const review = run(['--stage', 'plan-review']);
   assert.equal(review.role, 'critique');
   const args = JSON.parse(review.response);
-  assert.ok(args.includes('read-only') && args.includes('demo-v1') && args.includes('model_reasoning_effort="high"'));
+  assert.ok(args.includes('read-only') && args.includes('demo-v1') && args[args.indexOf('--effort') + 1] === 'high');
   assert.match(args.at(-1), /P2.*P3.*放行/);
   assert.equal(run(['--stage', 'plan-review', '--model', 'v2', '--dry-run']).model, 'v2');
   assert.equal(run(['--stage', 'plan-review', '--dry-run']).model, 'demo-v1');

@@ -155,6 +155,22 @@ export async function checkTools(ctx) {
       rows.push({ tool: 'kelin-reflect/scripts/log.mjs', rows: body.trim().split('\n').length - 1 });
     }
   }
+  const kelinMine = path.join(kelinReflectDir, 'scripts/mine-history.mjs');
+  if (existsSync(kelinMine)) {
+    const mDir = path.join(ctx.tempDir, 'mine-history');
+    const mLogs = path.join(mDir, 'logs');
+    const mOut = path.join(mDir, 'out');
+    const mWs = path.join(mDir, 'ws-a');
+    await mkdir(mLogs, { recursive: true });
+    await mkdir(mWs, { recursive: true });
+    const fKey = ['sk', '-', 'smoke1234567890abcdef12345'].join('');
+    await writeFile(path.join(mLogs, 'a.jsonl'), `${JSON.stringify({ type: 'USER_INPUT', cwd: mWs, content: `请记住这个脱敏示例 ${fKey} 避免重复错误` })}\n`);
+    await writeFile(path.join(mLogs, 'b.jsonl'), `${JSON.stringify({ type: 'USER_INPUT', cwd: path.join(mDir, 'ws-b'), content: 'other project should stay skipped' })}\n`);
+    const mined = await run(process.execPath, [kelinMine, '--dir', mLogs, '--workspace', mWs, '--out', mOut, '--min-size', '10'], { timeoutMs: 30_000 });
+    const mText = existsSync(path.join(mOut, '000_a.txt')) ? await readFile(path.join(mOut, '000_a.txt'), 'utf8') : '';
+    assertions.push(assertion('kelin-mine-history:filters-and-redacts', mined.code === 0 && mined.stdout.includes('"exported": 1') && !mText.includes(fKey) && mText.includes('[REDACTED_SECRET]'), `exit ${mined.code}`));
+    rows.push({ tool: 'kelin-reflect/scripts/mine-history.mjs', exit: mined.code });
+  }
   const kelinMode = path.join(ctx.pluginRoot, 'skills/kelin-mode/scripts/mode.mjs');
   if (existsSync(kelinMode)) {
     const repo = path.join(ctx.tempDir, 'mode-repo');
@@ -281,6 +297,25 @@ export async function checkTools(ctx) {
     assertions.push(assertion('kelin-neat:broken-link', dirty.stdout.includes('broken-link'), 'links'));
     assertions.push(assertion('kelin-neat:residue-warn', dirty.stdout.includes('plan-residue') && dirty.stdout.includes('duplicate'), 'warnings'));
     rows.push({ tool: 'kelin-neat/scripts/neat-check.mjs', cleanExit: clean.code, dirtyExit: dirty.code });
+  }
+  const kelinSkillAudit = path.join(ctx.pluginRoot, 'skills/kelin-neat/scripts/skill-audit.mjs');
+  if (existsSync(kelinSkillAudit)) {
+    const sDir = path.join(ctx.tempDir, 'skill-audit');
+    const sOk = path.join(sDir, 'ok-skills');
+    const sSnap = path.join(sDir, 'snap.md');
+    const fTok = ['ghp', '_', 'SmokeToken123456789012345'].join('');
+    await mkdir(path.join(sOk, 'demo'), { recursive: true });
+    await writeFile(path.join(sOk, 'demo/SKILL.md'), '---\nname: demo\ndescription: Short valid skill.\n---\n\n# Demo\n');
+    const sClean = await run(process.execPath, [kelinSkillAudit, '--skills', sOk, '--snapshot', sSnap], { timeoutMs: 30_000 });
+    const sBad = path.join(sDir, 'bad-skills');
+    const sBadSnap = path.join(sDir, 'bad-snap.md');
+    await mkdir(path.join(sBad, 'oops'), { recursive: true });
+    await writeFile(path.join(sBad, 'oops/SKILL.md'), `---\nname: wrong\ndescription: x\n---\n\n${fTok}\n`);
+    const sDirty = await run(process.execPath, [kelinSkillAudit, '--skills', sBad, '--snapshot', sBadSnap], { timeoutMs: 30_000 });
+    const snapBody = existsSync(sBadSnap) ? await readFile(sBadSnap, 'utf8') : '';
+    assertions.push(assertion('kelin-skill-audit:clean-and-snapshot', sClean.code === 0 && sClean.stdout.includes('"earlyExitRecommended": true') && existsSync(sSnap), `exit ${sClean.code}`));
+    assertions.push(assertion('kelin-skill-audit:dirty-and-redacts', sDirty.code === 1 && sDirty.stdout.includes('secret-hit') && snapBody.includes('=== ') && !snapBody.includes(fTok), `exit ${sDirty.code}`));
+    rows.push({ tool: 'kelin-neat/scripts/skill-audit.mjs', cleanExit: sClean.code, dirtyExit: sDirty.code });
   }
   const kelinProduct = path.join(ctx.pluginRoot, 'skills/kelin-product/scripts/prd-check.mjs');
   if (existsSync(kelinProduct)) {
