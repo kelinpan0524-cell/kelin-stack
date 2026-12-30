@@ -11,7 +11,7 @@ SessionStart 会把这份路由注入会话。用户不需要点名 skill；按�
 | design | `kelin-plan`（目标契约、影响面、跨模块双候选设计草图）；产品类加 `kelin-product`；有性能目标加 `kelin-benchmark` 预算 | 每份计划按 `kelin-delegate` 的 `plan-review` 独立复审，非阻塞建议放行 |
 | build | `kelin-correctness`（红-绿-重构、边界矩阵与根因定位）；修 bug 加 `kelin-guard`；高风险改动先 `kelin-safety` 冻结范围 | 不并行跑构建和测试 |
 | verify | `kelin-verify`；项目有 `.agents/skills/verify-*`（或宿主目录 `verify-*`）时优先 `kelin-verify-app` 生成的本地 skill；有性能数字加 `kelin-benchmark`；`light` 在 `verify → done` 自动跑 `preflight.mjs --strict-gates --no-review` | 任何一条失败回 build（`dev/health.mjs` 仅限 `kelin-stack` 本仓自检） |
-| review | `kelin-review`（门禁扫描 + 对抗审查）；必要时按 `roles/reviewer.md` 起独立只读子代理；审完 `review-check --write` | P0/P1 清零才前进 |
+| review | `kelin-review`（门禁扫描 + 对抗审查）；必要时按 `roles/reviewer.md` 起独立只读子代理；输出 `.kelin/review-gate.json` 并跑 `review-check --write --render`（兼容旧 `.kelin/review.md`） | P0/P1 清零才前进 |
 | refine | `kelin-refine`（含注释审查）；文档对齐用 `kelin-neat`，规则文档去散文/no-prose 转检查用 `kelin-agents` | diff <20 行可跳过 |
 | ship | `kelin-brief` 写交付摘要；`kelin-ship` 跑 preflight（强制评审 CURRENT）；`kelin-watch` 盯 CI | 部署必须等人点头 |
 | reflect | `kelin-reflect`（含长任务可选决策日志 `log.mjs` / `decision-check.mjs`） | 没有新结论就直说 |
