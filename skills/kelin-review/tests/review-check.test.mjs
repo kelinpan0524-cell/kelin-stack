@@ -288,24 +288,24 @@ test('hasUnresolvedHighSeverity allows closed retrospective sections and narrati
       return { status: res.status, json: res.stdout ? JSON.parse(res.stdout) : null, stderr: res.stderr };
     };
 
-    // Positive: realistic Chinese/English recaps and closed retrospective sections pass as CURRENT
+    // Positive: anchored closed retrospective sections and whole-clause universal-cleared declarations pass as CURRENT
     const passCases = [
       [
         '## 审查结论（无 P0/P1 问题）',
-        '本轮确认首轮 2 条 P1（嵌套任务与相对路径校验）均已修复，当前 P0/P1 清零，无新增阻塞。',
+        '首轮 2 条 P1 均已修复，当前 P0/P1 清零，无新增阻塞。',
         '',
         '## 已修复问题回顾',
-        '- P1-1：skills/kelin-plan/scripts/check-plan.mjs:110 保留嵌套父任务',
+        '- P1-1：skills/kelin-plan/scripts/check-plan.mjs:110 保留嵌套父任务（已补回归测试）',
         '- P1-2：skills/kelin-plan/scripts/check-plan.mjs:79 收紧相对路径判定',
         '',
         '## P2/P3 建议',
         '- P2：补充文档说明',
         'CLEAN',
       ].join('\n'),
-      '## 审查结论\n已修复 2 项 P1，P1-1、P1-2 均已关闭，本轮未修改其他模块。\nCLEAN\n',
-      '## Summary\nAll P0/P1 findings have been fixed and verified. Fixed 2 P1 regressions from round 1.\n\n## Resolved Issues\n- P1-1: closed parser edge case\nCLEAN\n',
+      '## 审查结论\nP1-1、P1-2 均已关闭，本轮未修改其他模块。\nCLEAN\n',
+      '## Summary\nAll P0/P1 findings have been fixed and verified.\n\n## Resolved Issues\n- P1-1: closed parser edge case with regression tests\nCLEAN\n',
       '## 已修复的 P1 问题\n- P1: src/a.mjs:10 补齐空值校验\n\n## 审查结论\n通过\nCLEAN\n',
-      '## 审查结论\n首轮 2 条 P1 已修复，无新增阻塞，仅剩 P2/P3 建议。\nCLEAN\n',
+      '## 审查结论\n首轮 2 条 P1 均已修复，无新增阻塞，仅剩 P2/P3 建议。\nCLEAN\n',
     ];
     for (const body of passCases) {
       const res = checkWrite(body);
@@ -313,13 +313,17 @@ test('hasUnresolvedHighSeverity allows closed retrospective sections and narrati
       assert.equal(res.json?.status, 'CURRENT');
     }
 
-    // Negative: real unresolved P0/P1, mixed remaining, unchecked box, active counts, and active sections stay BLOCKED
+    // Negative: mixed headings, partial/contrast/unquantified prose, unchecked box, active counts, and active sections stay BLOCKED
     const blockCases = [
       '## 审查结论\n首轮 2 条 P1 已修复，仍有 1 条 P1 待修。\nFINDINGS\n',
+      '## 审查结论\n上轮 2 条 P1 已修复 1 条。\nFINDINGS\n',
+      '## 审查结论\nP1 已修复一半，空文件导出仍然崩溃。\nFINDINGS\n',
+      '## Summary\nP1 fixed in the parser but still reproducible in the CLI.\nFINDINGS\n',
       '## Summary\nFixed 1 P1, 1 P1 remaining.\nFINDINGS\n',
       '## Summary\nFixed P1-1, found P1-2 in auth handler.\nFINDINGS\n',
       '## Summary\nP1 修复中，稍后补测。\nFINDINGS\n',
-      '## Summary\nP1 fixed?\nFINDINGS\n',
+      '## Summary\nAll P0/P1 issues are fixed?\nFINDINGS\n',
+      '## Summary\nP0/P1 清零？\nFINDINGS\n',
       '## Summary\n- P1 fixed buffer overflow crashes on empty input\nFINDINGS\n',
       '## Summary\nP1: 1 fixed\nFINDINGS\n',
       '## 已修复问题\n- [ ] P1: 漏修空值校验\nFINDINGS\n',
@@ -327,11 +331,14 @@ test('hasUnresolvedHighSeverity allows closed retrospective sections and narrati
       '## 已修复问题\n- P1: src/a.mjs:10 阻塞合并\nFINDINGS\n',
       '## 已修复问题\n- P1: src/a.mjs:10 still open\nFINDINGS\n',
       '## 已修复问题\n### 未解决\n- P1: src/a.mjs:10 遗漏边界\nFINDINGS\n',
+      '## 已修复问题\n### 备注\n- P1: src/a.mjs:10 未关闭项\nFINDINGS\n',
       '## 已修复问题\n## 审查结论\n- P1: src/a.mjs:10 缺失校验\nFINDINGS\n',
       '## 未修复的 P1\n- P1: src/a.mjs:10 缺失校验\nFINDINGS\n',
-      '## Findings\n- P1 已修复\nFINDINGS\n',
+      '## 已修复与遗留问题\n- P1: src/a.mjs:10 遗留空值风险\nFINDINGS\n',
+      '## 已闭环与未闭环问题\n- P1: src/a.mjs:10 仍未闭环\nFINDINGS\n',
+      '## Findings\n- P0/P1 均已修复\nFINDINGS\n',
       '## P1\n- src/a.mjs:10 缺失校验\nFINDINGS\n',
-      '## 问题\n- P0/P1 已修复\nFINDINGS\n',
+      '## 问题\n- P0/P1 均已修复\nFINDINGS\n',
       '## 历史问题\n- P1: src/a.mjs:10 遗留空值风险\nFINDINGS\n',
       '## 复审回顾\nsrc/export.ts:42 P1 新增回归，空文件导出时进程崩溃\nFINDINGS\n',
       '## 已修复问题与新增发现\n- P1: src/export.ts:42 空文件导出崩溃\nFINDINGS\n',

@@ -716,6 +716,27 @@ test('check-plan preserves nested parent tasks, rejects relative source paths, T
   assert.equal(cpvRes.ok, true, JSON.stringify(cpvRes.problems));
   assert.equal(cpvRes.taskItems, 2);
 
+  // P1-1f: Colon-less group with plain non-ID children whose depends/verify are indented grandchildren
+  const colonlessGrandchildMeta = validPlan.replace(
+    '- [ ] 单元 1：流式写入 / 依赖：无 / 验证：`node test/stream.test.mjs`\n- [ ] 单元 2：接导出入口 / 依赖：单元 1 / 验证：`node test/export.test.mjs`',
+    [
+      '- Phase 1',
+      '  - Build writer',
+      '    - depends: none',
+      '    - verify: `node test/stream.test.mjs`',
+      '  - Wire handler',
+      '    - depends: T99',
+      '    - verify: `node test/export.test.mjs`',
+    ].join('\n'),
+  );
+  const cgmBad = validatePlanMarkdown(colonlessGrandchildMeta, 'standard');
+  assert.equal(cgmBad.ok, false);
+  assert.equal(cgmBad.taskItems, 2);
+  assert.ok(cgmBad.problems.some((p) => p.includes('unknown dependency t99')));
+  const cgmGood = validatePlanMarkdown(colonlessGrandchildMeta.replace('depends: T99', 'depends: t1'), 'standard');
+  assert.equal(cgmGood.ok, true, JSON.stringify(cgmGood.problems));
+  assert.equal(cgmGood.taskItems, 2);
+
   // P1-2: Bare relative source/doc paths are rejected as verification commands, while shell scripts and executables with args pass
   for (const relPath of ['./src/export.mjs', './src/utils', './README.md', './src/export.mjs --dry-run']) {
     const bareRel = validPlan.replace(

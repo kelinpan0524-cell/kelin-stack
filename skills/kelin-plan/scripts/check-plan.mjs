@@ -137,7 +137,10 @@ const collapseListEntries = (entries) => {
       out.push(entry);
       continue;
     }
-    const hasIndependentChild = children.some(isIndependentTask);
+    const childGroups = splitTopGroups(children);
+    const isTaskSubgroup = (sub) => sub.some(isIndependentTask)
+      || (sub.length > 1 && sub.slice(1).some((c) => META_BULLET_RE.test(c.text)));
+    const hasIndependentChild = childGroups.some(isTaskSubgroup);
     const isGroupHeader = !isIndependentTask(entry)
       && !hasVerificationMethod(entry.text)
       && !DEP_RE.test(entry.text)
@@ -153,8 +156,8 @@ const collapseListEntries = (entries) => {
     }
     const metaTexts = [];
     const childEntries = [];
-    for (const childGroup of splitTopGroups(children)) {
-      if (childGroup.some(isIndependentTask)) childEntries.push(...childGroup);
+    for (const childGroup of childGroups) {
+      if (isTaskSubgroup(childGroup)) childEntries.push(...childGroup);
       else metaTexts.push(...childGroup.map((c) => c.text).filter(Boolean));
     }
     const selfText = [entry.text, ...metaTexts].filter(Boolean).join(' / ');

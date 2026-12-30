@@ -419,6 +419,7 @@ test('mode setup previews read-only, applies idempotently and supports --with-ve
   assert.equal(offSafety?.status, 'off');
   assert.equal(offSafety?.enableCommand, expectedEnable);
   assert.ok(offSafety?.detail.includes(expectedEnable));
+  assert.ok(offSafety?.detail.includes('relaxed 拦灾难级、放行普通高危'));
   assert.ok(offJson.nextSteps.some((step) => step.includes(expectedEnable)));
   assert.equal(existsSync(path.join(isoHome, '.kelin', 'safety.mode')), false);
 

@@ -207,16 +207,16 @@ export function hasUnresolvedHighSeverity(markdown) {
   const explicitTableCellRe = /^\|.*\|\s*(?:已修复|已解决|已关闭|fixed|resolved|closed|wontfix|dismissed)\s*\|/i;
   const explicitStatusFieldRe = /(?:^|[\s|;；,，(（\[【])(?:状态|status)\s*[:：]\s*(?:已修复|已解决|已关闭|fixed|resolved|closed|wontfix|dismissed)(?=$|[\s|;；,，)）\]】.。])/i;
   const leadingTagRe = /^(?:[-*+]|\d+\.)\s*(?:\[|【)\s*(?:已修复|已解决|已关闭|fixed|resolved|closed|wontfix|dismissed)\s*(?:\]|】)(?:\s|$|:|：)/i;
-  const openCueRe = /(?:未修(?!改)|未解决|待修|待解决|待处理|未关闭|仍未|仍有|尚未|尚存|还剩|剩余|(?<!无(?:新增)?|不|非)阻塞|(?<!无|没有|未发现)新增\s*(?:P[01]|问题|发现|回归|阻塞)|修完后|修复后|解决后|并非全部|尚未全部|部分(?:\s*P[01]|(?:已)?(?:修复|解决|关闭))|仅(?:部分|已?(?:修复|解决|关闭)(?:了)?)\s*(?:\d+\s*(?:个|条|项)?\s*)?P[01]|仍需|需(?:要)?(?:先)?(?:修复|解决)|须(?:先)?(?:修复|解决)|\b(?:unresolved|unfixed|open|remaining|remains|pending|blocking|not\s+(?:all|every|yet)|not\s+(?:yet\s+)?(?:fixed|resolved|closed)|partially\s+(?:fixed|resolved|closed)|only\s+(?:some|part|partially|[1-9]\d*\s+of\s+[1-9]\d*)|some\s+P[01]|haven't|hasn't|isn't|aren't|wasn't|weren't|won't|can't|cannot|didn't|doesn't|don't)\b)/i;
-  const closedHeadingRe = /(?:已修复|已关闭|已解决|修复回顾|修复记录|已闭环|\b(?:resolved|closed|fixed|remediated)\b)/i;
-  const mixedNewHeadingRe = /(?:(?<!无|没有|未发现)新增|新发现|回归|与(?:问题|发现|阻塞)|\b(?:new|added|regressions?)\b|\band\s+(?:findings?|issues?|blockers?)\b)/i;
-  const activeHeadingRe = /(?:未修(?!改)|未解决|待修|待解决|待处理|问题|发现|(?<!无(?:新增)?|不|非)阻塞|\b(?:p[01]|findings?|issues?|problems?|blockers?|open|unresolved|pending)\b)/i;
-  const p01List = 'P[01](?:[-:]\\d+)?(?:\\s*[/、和及,&]\\s*P[01](?:[-:]\\d+)?)*';
-  const parensSafe = '(?:\\s*[（(](?:(?:P[01](?:[-:]\\d+)?(?:\\s*[/、,]\\s*P[01](?:[-:]\\d+)?)*)|(?:(?![Pp][01]\\b)[^（）()\\n]){1,80})[）)])?';
-  const zhClosedAfterRe = new RegExp(`\\b${p01List}(?:\\s*(?:问题|发现|缺陷|阻塞项?|回归|项|条|个))?${parensSafe}\\s*(?:(?:(?:均|都)?已(?:全部|彻底)?|全部已?)(?:修复|解决|关闭|消除|闭环|驳回|清零|修完)|清零|已清零|处理完毕)(?!后|再|前|之前|中|方案|计划|建议|\\s*[?？])`, 'gi');
-  const zhClosedBeforeRe = new RegExp(`(?:(?:均|都)?已(?:全部|彻底)?|全部已?)(?:修复|解决|关闭|消除|清零|驳回|修完)(?:了)?\\s*(?:首轮|上一轮|上轮|历史|全部|所有|上述|以下)?\\s*(?:\\d+\\s*(?:个|条|项)\\s*)?${p01List}(?:\\s*(?:问题|发现|缺陷|阻塞项?|回归|项|条|个))?(?!后|再|前|之前|中|方案|计划|建议|\\s*[?？])`, 'gi');
-  const enClosedBeforeRe = new RegExp(`\\b(?:fixed|resolved|closed|cleared|addressed|eliminated|dismissed)\\s+(?:all\\s+)?(?:(?:round\\s*\\d+|prior|previous|earlier|existing|reported)\\s+)?(?:\\d+\\s+)?${p01List}(?:\\s+(?:issues?|findings?|bugs?|regressions?|blockers?|items?))?\\b(?!\\s*\\?)`, 'gi');
-  const enClosedAfterRe = new RegExp(`(?:\\ball\\s+)?\\b${p01List}(?:\\s+(?:issues?|findings?|bugs?|regressions?|blockers?|items?))?(?:\\s+from\\s+round\\s*\\d+)?\\s+(?:(?:(?:are|were|have\\s+been|has\\s+been)\\s+)?(?:all\\s+)?(?:fixed|resolved|closed|cleared|addressed|eliminated|dismissed))(?=$|[.,;:)）\\]】，。；]|\\s+(?:in|by|via|on|with|and|from|after|before|at)\\b)`, 'gi');
+  const closedHeadingZhRe = /^(?:本轮|首轮|上轮|历史)?(?:已修复|已关闭|已解决|已闭环)(?:的)?(?:\s*P[01](?:\s*[/、,]\s*P[01])*)?(?:\s*(?:问题|发现|缺陷|项|清单))?(?:回顾|记录|摘要)?$/i;
+  const closedHeadingEnRe = /^(?:resolved|closed|fixed|remediated)(?:\s+p[01](?:\s*[/,]\s*p[01])*)?(?:\s+(?:issues?|findings?|defects?|items?|recap|summary))?$/i;
+  const activeHeadingRe = /(?:未修(?!改)|未解决|待修|待解决|待处理|遗留|问题|发现|(?<!无(?:新增)?|不|非)阻塞|(?<!无|没有|未发现)新增|新发现|回归|\b(?:p[01]|findings?|issues?|problems?|blockers?|open|unresolved|pending|new|regressions?)\b)/i;
+  const closedBodyBlockRe = /(?:未修(?!改)|未解决|待修|待解决|待处理|未关闭|仍未|仍有|尚未|尚存|还剩|剩余|遗留|(?<!无(?:新增)?|不|非)阻塞|(?<!无|没有|未发现)新增|新发现|回归(?!测试)|\b(?:open|unresolved|unfixed|remaining|remains|pending|blocking|new|regressions?(?!\s+tests?)|not\s+(?:fixed|resolved|closed))\b)/i;
+  const lineDisqualifiesClauseRe = /(?:但|不过|然而|除非|仍|尚|半|部分|遗留|未(?!发现|修改)|并非|不是|仅(?!剩\s*P[23])|只(?!剩\s*P[23])|待修|待解决|待处理|还剩|剩余|(?<!无(?:新增)?|不|非)阻塞|(?<!无|没有|未发现)新增\s*(?:P[01]|问题|发现|回归|阻塞)|修完后|修复后|解决后|需(?:要)?(?:先)?(?:修复|解决)|须(?:先)?(?:修复|解决)|\b(?:but|however|unless|except|still|yet|not|only|some|partial|partially|half|remain|remaining|remains|open|unresolved|unfixed|pending|blocking|haven't|hasn't|isn't|aren't|wasn't|weren't|won't|can't|cannot|didn't|doesn't|don't)\b)/i;
+  const p01List = 'P[01](?:[-:]\\d+)?(?:\\s*[/、,]\\s*P[01](?:[-:]\\d+)?)*';
+  const zhPrefix = '(?:(?:当前|本轮|首轮|上轮|历史|此前)(?:(?:复审|审查)?(?:确认)?\\s*)?)?(?:(?:所有|全部)\\s*)?(?:\\d+\\s*(?:条|项|个)\\s*)?';
+  const zhZeroClauseRe = new RegExp(`^${zhPrefix}${p01List}(?:\\s*(?:问题|发现|缺陷|项))?\\s*(?:均已|全部已|已全部|皆已|已)?(?:清零|归零)$`, 'i');
+  const zhAllClearedClauseRe = new RegExp(`^${zhPrefix}${p01List}(?:\\s*(?:问题|发现|缺陷|项))?\\s*(?:均已|全部已|已全部|皆已)(?:修复|解决|关闭|闭环|消除)(?:并(?:验证|复审)?(?:通过|关闭))?$`, 'i');
+  const enAllClearedClauseRe = new RegExp(`^all\\s+${p01List}(?:\\s+(?:issues?|findings?|defects?|regressions?|items?))?\\s+(?:(?:are|were|have\\s+been)\\s+)?(?:fixed|resolved|closed|cleared)(?:\\s+and\\s+(?:verified|confirmed))?$`, 'i');
   const scrubZeroP01 = (text) => text
     .replace(/\bP0\s*[-–—~]\s*P[123]\b/gi, '')
     .replace(/\bP[01](?:\s*[/、,]\s*P[01])*\s*[:=]\s*0\b/gi, '')
@@ -225,30 +225,20 @@ export function hasUnresolvedHighSeverity(markdown) {
     .replace(/(?:^|[\s|:-])P[01](?:\s*[/、,]\s*P[01])*\s*(?:\|\s*|[:：]\s*)(?:无|没有|none|0|n\/a)(?:问题|发现)?(?=$|[\s|,.;:!?。；，])/gi, '');
 
   let sectionKind = 'neutral';
-  let closedLevel = 0;
 
   for (const rawLine of clean.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || /^\|?[\s:-]+\|[\s|:-]*$/.test(line)) continue;
     const heading = /^(#{1,6})\s+(.+?)\s*$/.exec(line);
     if (heading) {
-      const level = heading[1].length;
-      const title = heading[2];
+      const title = heading[2].trim();
       if (/\bP[01]\s*[:=]\s*[1-9]\d*\b/i.test(title)) return true;
-      if (closedHeadingRe.test(title) && !openCueRe.test(title) && !mixedNewHeadingRe.test(title)) {
+      if (closedHeadingZhRe.test(title) || closedHeadingEnRe.test(title)) {
         sectionKind = 'closed';
-        closedLevel = level;
         continue;
       }
       const scrubbedTitle = scrubZeroP01(title);
-      if (activeHeadingRe.test(scrubbedTitle) || openCueRe.test(scrubbedTitle) || mixedNewHeadingRe.test(scrubbedTitle)) {
-        sectionKind = 'active';
-        closedLevel = 0;
-      } else if (sectionKind !== 'closed' || level <= closedLevel) {
-        sectionKind = 'neutral';
-        closedLevel = 0;
-      }
-      if (sectionKind === 'closed') continue;
+      sectionKind = activeHeadingRe.test(scrubbedTitle) ? 'active' : 'neutral';
     }
 
     if (/\bP[01]\s*[:=]\s*[1-9]\d*\b/i.test(line)) return true;
@@ -258,19 +248,20 @@ export function hasUnresolvedHighSeverity(markdown) {
       !isUnchecked
       && (explicitTableCellRe.test(line) || explicitStatusFieldRe.test(line) || leadingTagRe.test(line));
     if (isClosedItem) continue;
-    const hasOpenCue = openCueRe.test(line);
-    if (sectionKind === 'closed' && !isUnchecked && !hasOpenCue) continue;
+    if (sectionKind === 'closed' && !isUnchecked && !closedBodyBlockRe.test(line)) continue;
 
-    let scrubbed = scrubZeroP01(line);
-    if (sectionKind !== 'active' && !isUnchecked && !hasOpenCue) {
-      scrubbed = scrubbed
-        .replace(zhClosedAfterRe, '')
-        .replace(zhClosedBeforeRe, '')
-        .replace(enClosedBeforeRe, '')
-        .replace(enClosedAfterRe, '');
+    const scrubbed = scrubZeroP01(line);
+    if (!/\bP[01](?:[-:]\d+)?\b/i.test(scrubbed)) continue;
+    if (sectionKind !== 'active' && !isUnchecked && !/[?？]/.test(line) && !lineDisqualifiesClauseRe.test(line)) {
+      const clauses = scrubbed.split(/[。；;!！，]|,\s+(?!P[01]\b)|\.(?=\s+|$)/);
+      const unresolved = clauses.some((rawClause) => {
+        const clause = rawClause.trim().replace(/^(?:[-*+]|\d+\.)\s+/, '').replace(/^\*\*|\*\*$/g, '').trim();
+        if (!clause || !/\bP[01](?:[-:]\d+)?\b/i.test(clause)) return false;
+        return !(zhZeroClauseRe.test(clause) || zhAllClearedClauseRe.test(clause) || enAllClearedClauseRe.test(clause));
+      });
+      if (!unresolved) continue;
     }
-
-    if (/\bP[01](?:[-:]\d+)?\b/i.test(scrubbed)) return true;
+    return true;
   }
   return false;
 }

@@ -203,8 +203,8 @@ export function runSetup({ root = process.cwd(), host = '', apply = false, withV
     'safety',
     safetyMode,
     safetyDormant
-      ? `PreToolUse 安全模式=off（当前休眠，未拦截高危命令；可选启用 relaxed 拦灾难级并提示高危，strict 强拦高危：${safetyEnableCmd}）`
-      : `PreToolUse 安全模式=${safetyMode}（relaxed 拦灾难级并提示高危，strict 强拦高危；设 off 可关闭）`,
+      ? `PreToolUse 安全模式=off（当前休眠，未拦截高危命令；可选启用 relaxed 拦灾难级、放行普通高危，strict 拦灾难级并提示确认高危：${safetyEnableCmd}）`
+      : `PreToolUse 安全模式=${safetyMode}（relaxed 拦灾难级、放行普通高危，strict 拦灾难级并提示确认高危；设 off 可关闭）`,
     safetyDormant ? { enableCommand: safetyEnableCmd } : {},
   );
 
