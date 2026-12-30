@@ -8,6 +8,8 @@ import { parseArgs } from 'node:util';
 
 export const CODEX_DEFAULT_MODEL = 'gpt-6.3-astra';
 export const CODEX_DEFAULT_REASONING_EFFORT = 'high';
+const CODEX_STAGE_EFFORTS = { 'plan-review': 'high', review: 'xhigh' };
+const CODEX_ROLE_EFFORTS = { review: 'xhigh', critique: 'high', diagnose: 'high', implement: 'high' };
 export const configPath = path.join(homedir(), '.kelin', 'delegate.json');
 export const stageRoles = {
   intake: 'diagnose', map: 'diagnose', design: 'diagnose', 'plan-review': 'critique',
@@ -58,6 +60,13 @@ export function defaultTimeout(runner, role) {
   return runner === 'antigravity' ? (role === 'implement' ? 3600 : 1800) : 600;
 }
 
+export function defaultCodexEffort(stage, role) {
+  if (stage && Object.hasOwn(CODEX_STAGE_EFFORTS, stage)) return CODEX_STAGE_EFFORTS[stage];
+  const effectiveRole = role ?? (stage && Object.hasOwn(stageRoles, stage) ? stageRoles[stage] : null);
+  if (effectiveRole && Object.hasOwn(CODEX_ROLE_EFFORTS, effectiveRole)) return CODEX_ROLE_EFFORTS[effectiveRole];
+  return CODEX_DEFAULT_REASONING_EFFORT;
+}
+
 export function validateOptions(runner, role, { model, reasoning_effort: effort, timeout_sec: timeout }) {
   if (!['codex', 'antigravity', 'host', 'zcode'].includes(runner)) throw new Error('Unknown runner: ' + runner);
   if (runner === 'zcode' && role !== 'implement') throw new Error('zcode cannot enforce read-only review');
@@ -95,7 +104,7 @@ export function resolveStage(cfg, stage, host = currentHost(), overrides = {}) {
   if (runner !== 'host') {
     result.timeout_sec = opts.timeout_sec ?? defaultTimeout(runner, role);
     if (runner === 'codex' || opts.model) result.model = opts.model ?? CODEX_DEFAULT_MODEL;
-    if (runner === 'codex' || opts.reasoning_effort) result.reasoning_effort = opts.reasoning_effort ?? CODEX_DEFAULT_REASONING_EFFORT;
+    if (runner === 'codex' || opts.reasoning_effort) result.reasoning_effort = opts.reasoning_effort ?? defaultCodexEffort(stage, role);
   }
   return result;
 }

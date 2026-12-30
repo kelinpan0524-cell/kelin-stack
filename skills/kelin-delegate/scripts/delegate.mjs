@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  CODEX_DEFAULT_MODEL, CODEX_DEFAULT_REASONING_EFFORT, configPath, currentHost, defaultTimeout,
+  CODEX_DEFAULT_MODEL, CODEX_DEFAULT_REASONING_EFFORT, configPath, currentHost, defaultCodexEffort, defaultTimeout,
   loadConfig, resolveStage, saveConfig, validateOptions,
 } from './stages.mjs';
 
@@ -91,12 +91,13 @@ export function buildCodexArgs({
   prompt,
   session,
   role,
+  stage,
   outFile,
   model = CODEX_DEFAULT_MODEL,
-  reasoningEffort = CODEX_DEFAULT_REASONING_EFFORT,
+  reasoningEffort,
 }) {
   const resolvedModel = model ?? CODEX_DEFAULT_MODEL;
-  const resolvedEffort = reasoningEffort ?? CODEX_DEFAULT_REASONING_EFFORT;
+  const resolvedEffort = reasoningEffort ?? defaultCodexEffort(stage, role);
   const args = [
     'exec',
     '--skip-git-repo-check',
@@ -145,9 +146,9 @@ function which(bin) {
   try { execFileSync('which', [bin], { stdio: ['ignore', 'pipe', 'ignore'] }); return true; } catch { return false; }
 }
 
-function runCodex({ workspace, prompt, session, role, timeoutMs, bin, model, reasoningEffort }) {
+function runCodex({ workspace, prompt, session, role, stage, timeoutMs, bin, model, reasoningEffort }) {
   const outFile = path.join(tmpdir(), `kelin-delegate-${process.pid}-${Date.now()}.md`);
-  const args = buildCodexArgs({ workspace, prompt, session, role, outFile, model, reasoningEffort });
+  const args = buildCodexArgs({ workspace, prompt, session, role, stage, outFile, model, reasoningEffort });
   const res = spawnRunner(bin, args, { workspace, timeoutMs });
   const sessionMatch = res.stdout.match(/"(?:session_id|thread_id|conversation_id)"\s*:\s*"([^"]+)"/);
   const text = existsSync(outFile) ? readFileSync(outFile, 'utf8').trim() : '';
@@ -269,7 +270,7 @@ async function main() {
   const timeoutSec = opts.timeout_sec ?? defaultTimeout(pick, role);
   const timeoutMs = Math.trunc(timeoutSec * 1000);
   const model = opts.model ?? (pick === 'codex' ? CODEX_DEFAULT_MODEL : undefined);
-  const effort = opts.reasoning_effort ?? (pick === 'codex' ? CODEX_DEFAULT_REASONING_EFFORT : undefined);
+  const effort = opts.reasoning_effort ?? (pick === 'codex' ? defaultCodexEffort(stage, role) : undefined);
   const execution = { stage: stage ?? undefined, model, reasoning_effort: effort, timeout_sec: timeoutSec };
   if (pick === 'codex' && (!prompt || prompt === '-')) {
     print({ ok: false, error: 'codex requires a non-empty --prompt other than "-"' });
@@ -329,7 +330,7 @@ async function main() {
   }
   const started = Date.now();
   const invoke = () => pick === 'codex'
-    ? runCodex({ workspace, prompt: effectivePrompt, session, role, timeoutMs, bin, model, reasoningEffort: effort })
+    ? runCodex({ workspace, prompt: effectivePrompt, session, role, stage, timeoutMs, bin, model, reasoningEffort: effort })
     : pick === 'antigravity'
       ? runAntigravity({ workspace, prompt: effectivePrompt, session, role, timeoutSec, timeoutMs, bin, model, effort })
       : runZcode({ workspace, prompt: effectivePrompt, bin, timeoutMs });
