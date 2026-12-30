@@ -571,6 +571,23 @@ rc_sym = json.loads(ctx.tools["kelin_gate"]["handler"]({"action": "review_check"
 assert not rc_sym["ok"] and "符号链接" in str(rc_sym.get("error", "")), rc_sym
 assert outside_rev.read_text(encoding="utf-8") == "KEEP_REVIEW"
 rev_stamp.unlink()
+# Canonical .kelin/review-gate.json with report=".kelin/review.md" works via render=True + write_stamp=True
+(ws / ".kelin" / "review.md").unlink()
+(ws / ".kelin" / "review-gate.json").write_text(json.dumps({
+    "verdict": "clean",
+    "intent": "hermes review_check json gate render",
+    "reviewers": [{"name": "codex", "status": "clean", "model": None}],
+    "findings": [],
+    "checked": ["tests"],
+    "report": ".kelin/review.md",
+}), encoding="utf-8")
+rc_gate = json.loads(ctx.tools["kelin_gate"]["handler"]({"action": "review_check", "root": str(ws), "write_stamp": True, "render": True}))
+assert rc_gate["ok"] and rc_gate["status"] == "CURRENT" and rc_gate.get("sourceKind") == "json-gate", rc_gate
+assert (ws / ".kelin" / "review.md").is_file() and "# 审查报告" in (ws / ".kelin" / "review.md").read_text(encoding="utf-8")
+rc_gate_read = json.loads(ctx.tools["kelin_gate"]["handler"]({"action": "review_check", "root": str(ws)}))
+assert rc_gate_read["ok"] and rc_gate_read["status"] == "CURRENT", rc_gate_read
+(ws / ".kelin" / "review-gate.json").unlink()
+rev_stamp.unlink()
 
 # 5b. Verify dynamic timeout calculation and SIGTERM cleanup on run_node_script timeout
 tools_mod = mod._load_sibling("ks_tools_check", "kelin_tools.py")

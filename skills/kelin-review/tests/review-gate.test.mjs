@@ -340,6 +340,16 @@ test('review-check.mjs fails closed on invalid JSON, open P0/P1, symlink/escape 
     assert.equal(spawnSync(process.execPath, [reviewCheckScript, '--root', dir, '--write', '--render'], { encoding: 'utf8' }).status, 2);
     assert.equal(readFileSync(outsideFile, 'utf8'), 'keep\n');
 
+    // report pointing to review-gate.json or review.json itself -> refused without corrupting gate/stamp
+    for (const selfPath of ['.kelin/review-gate.json', '.kelin/review.json']) {
+      const gateJson = JSON.stringify(baseGate({ report: selfPath }));
+      writeFileSync(gatePath, gateJson);
+      const selfRes = spawnSync(process.execPath, [reviewCheckScript, '--root', dir, '--write', '--render'], { encoding: 'utf8' });
+      assert.equal(selfRes.status, 2, selfPath);
+      assert.match(selfRes.stderr, /cannot point to review gate or stamp file/);
+      assert.equal(readFileSync(gatePath, 'utf8'), gateJson, 'gate file must remain intact');
+    }
+
     // Standalone --render with --gate FILE and --review FILE.json
     const customGate = path.join(dir, 'custom-gate.json');
     writeFileSync(customGate, JSON.stringify(baseGate({ report: '.kelin/custom.md' })));

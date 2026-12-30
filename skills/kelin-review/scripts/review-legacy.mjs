@@ -71,21 +71,31 @@ const stripMarkdownComments = (text, { dropFenced = false } = {}) => {
 const parseFrontmatter = (text) => {
   const raw = String(text || '').replace(/^\uFEFF/, '');
   const lines = raw.split(/\r?\n/);
-  if (!/^---[ \t]*$/.test(lines[0] || '')) return { present: false, verdict: null, failedReviewers: [], body: raw };
+  if (!/^---[ \t]*$/.test(lines[0] || '')) return { present: false, verdict: null, failedReviewers: [], countsInvalid: false, hasOpenCounts: false, body: raw };
   const closeIdx = lines.findIndex((line, i) => i > 0 && /^(---|\.\.\.)[ \t]*$/.test(line));
-  if (closeIdx < 0) return { present: false, verdict: null, failedReviewers: [], body: raw };
+  if (closeIdx < 0) return { present: false, verdict: null, failedReviewers: [], countsInvalid: false, hasOpenCounts: false, body: raw };
 
   let verdict = null;
   const failedReviewers = [];
   let blockKey = '';
+  let countsInvalid = false;
+  let hasOpenCounts = false;
+  const seenCounts = new Set();
   const checkReviewer = (name, rawStatus) => {
     const status = rawStatus.replace(/^['"]|['"]$/g, '').trim().toLowerCase();
     if (!OK_REVIEWER_STATES.has(status)) failedReviewers.push(`${name.trim()}:${status || 'empty'}`);
   };
-  for (const line of lines.slice(1, closeIdx)) {
+  const fmLines = lines.slice(1, closeIdx);
+  let rootIndent = Infinity;
+  for (const line of fmLines) {
+    const t = line.trim();
+    if (t && !t.startsWith('#')) rootIndent = Math.min(rootIndent, /^[ \t]*/.exec(line)[0].length);
+  }
+  for (const line of fmLines) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
-    if (/^[ \t]+/.test(line) && blockKey) {
+    const indent = /^[ \t]*/.exec(line)[0].length;
+    if (indent > rootIndent || (blockKey && /^-\s/.test(trimmed))) {
       if (blockKey === 'reviewers') {
         const pair = /^(?:-\s*)?([^:#\s][^:#]*?)\s*:\s*(.*)$/.exec(trimmed);
         if (pair) checkReviewer(pair[1], pair[2].replace(/\s+#.*$/, ''));
@@ -100,6 +110,14 @@ const parseFrontmatter = (text) => {
     const kv = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(trimmed);
     if (!kv) continue;
     const key = kv[1].toLowerCase();
+    if (key === 'open_p0' || key === 'open_p1') {
+      const rawCount = kv[2].replace(/(?:^|\s+)#.*$/, '').trim();
+      const parsed = /^(0|[1-9]\d*)$/.test(rawCount) ? Number(rawCount) : NaN;
+      if (seenCounts.has(key) || !Number.isSafeInteger(parsed)) countsInvalid = true;
+      else if (parsed > 0) hasOpenCounts = true;
+      seenCounts.add(key);
+      continue;
+    }
     const val = kv[2].replace(/\s+#.*$/, '').replace(/^['"]|['"]$/g, '').trim();
     if (key === 'verdict') verdict = val.toLowerCase();
     else if (key === 'reviewers') {
@@ -115,7 +133,7 @@ const parseFrontmatter = (text) => {
       else if (!/^(\[\s*\]|none|null|0|false)$/i.test(val)) failedReviewers.push(val);
     }
   }
-  return { present: true, verdict, failedReviewers, body: lines.slice(closeIdx + 1).join('\n') };
+  return { present: true, verdict, failedReviewers, countsInvalid, hasOpenCounts, body: lines.slice(closeIdx + 1).join('\n') };
 };
 
 const hasBodySubstance = (body) => stripMarkdownComments(body).split(/\r?\n/).some((raw) => {
@@ -137,21 +155,27 @@ export function evaluateReviewReport(markdown) {
   if (!raw.trim()) return fail(null, 'none', 'empty');
   const fm = parseFrontmatter(raw);
   if (fm.failedReviewers.length > 0) return fail('failed', 'frontmatter', 'frontmatter-reviewer-failed');
+  if (fm.countsInvalid) return fail('failed', 'frontmatter', 'frontmatter-invalid-counts');
   if (fm.present && fm.verdict !== null) {
     if (FAILED_FM_VERDICTS.has(fm.verdict)) return fail('failed', 'frontmatter', 'frontmatter-failed');
     if (!VALID_FM_VERDICTS.has(fm.verdict)) return fail(null, 'frontmatter', 'frontmatter-invalid-verdict');
+    if (fm.hasOpenCounts && fm.verdict === 'clean') return fail('failed', 'frontmatter', 'frontmatter-verdict-count-mismatch');
     if (!hasBodySubstance(fm.body)) return fail(null, 'frontmatter', 'frontmatter-empty-body');
     return { ok: true, verdict: fm.verdict, source: 'frontmatter', reason: null };
   }
   if (FAILURE_DECLARATION_RE.test(stripMarkdownComments(fm.body, { dropFenced: true }))) return fail('failed', 'none', 'failure-declaration');
   const trailing = extractTrailingVerdict(fm.body);
-  return trailing ? { ok: true, verdict: trailing, source: 'trailing-line', reason: null } : fail(null, 'none', 'missing-verdict');
+  if (!trailing) return fail(null, 'none', 'missing-verdict');
+  if (fm.hasOpenCounts && trailing === 'clean') return fail('failed', 'frontmatter', 'frontmatter-verdict-count-mismatch');
+  return { ok: true, verdict: trailing, source: 'trailing-line', reason: null };
 }
 
 export const hasVerdictRecord = (text) => evaluateReviewReport(text).ok;
 
 export function hasUnresolvedHighSeverity(markdown) {
-  const clean = stripMarkdownComments(parseFrontmatter(markdown).body, { dropFenced: true });
+  const fm = parseFrontmatter(markdown);
+  if (fm.countsInvalid || fm.hasOpenCounts) return true;
+  const clean = stripMarkdownComments(fm.body, { dropFenced: true });
   for (const rawLine of clean.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || /^\|?[\s:-]+\|[\s|:-]*$/.test(line)) continue;

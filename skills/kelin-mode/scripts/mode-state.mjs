@@ -356,7 +356,8 @@ const validateReviewGate = (root, dir, missing, beforeShip) => {
     const checked = checkReviewGateSpec(parsedGate.value);
     if (!checked.ok) return missing.push(`review-gate.json (${asciiClamp(checked.problems.map((p) => `${p.code}: ${p.detail}`).join('; '))}${suffix})`);
     const namedReport = typeof parsedGate.value?.report === 'string' && parsedGate.value.report.trim() ? parsedGate.value.report.trim() : '';
-    if (namedReport && !isSafeExistingFile(repoReal, path.resolve(rootReal, namedReport))) {
+    const reportTarget = namedReport ? path.resolve(rootReal, namedReport) : '';
+    if (namedReport && (reportTarget === gatePath || reportTarget === path.join(rootReal, '.kelin', 'review.json') || !isSafeExistingFile(repoReal, reportTarget))) {
       return missing.push(`review-gate.json (missing or unsafe report: ${asciiClamp(namedReport)})`);
     }
     const expectedGateHash = createHash('sha256').update(gateRaw).digest('hex');

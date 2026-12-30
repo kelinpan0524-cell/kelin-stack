@@ -138,10 +138,12 @@ const handleJsonGate = (ctx) => {
   const gateValid = Boolean(activeGatePath) && !parseError && nonBlocking.length === 0;
   const namedReport = spec && typeof spec.report === 'string' && spec.report.trim() ? spec.report.trim() : '';
   const targetReportAbs = namedReport ? normalizeUserPath(namedReport, pathCtx) : defaultReportAbs;
+  const selfOverwrite = Boolean(namedReport) && (targetReportAbs === activeGatePath || targetReportAbs === stampFile);
 
   if (renderMode) {
     if (!activeGatePath) die('--render requires a JSON review gate (.kelin/review-gate.json or --gate FILE)');
     if (!gateValid) die(`--render refused: invalid review gate (${parseError || nonBlocking.map((p) => `${p.code}: ${p.detail}`).join('; ')})`);
+    if (selfOverwrite) die(`--render refused: report path cannot point to review gate or stamp file (${namedReport})`);
     const rendered = renderReviewMarkdown(spec);
     let renderedRel = '';
     try { renderedRel = atomicWriteSafe(repoReal, targetReportAbs, rendered); }
@@ -156,8 +158,8 @@ const handleJsonGate = (ctx) => {
 
   let reportFile = null;
   let reportHash = null;
-  let reportError = '';
-  if (gateValid && (namedReport || lstatSync(defaultReportAbs, { throwIfNoEntry: false }))) {
+  let reportError = selfOverwrite ? `report path cannot point to review gate or stamp file: ${namedReport}` : '';
+  if (gateValid && !reportError && (namedReport || lstatSync(defaultReportAbs, { throwIfNoEntry: false }))) {
     const chk = checkNoSymlinkPath(repoReal, targetReportAbs, { requireFile: true });
     if (!chk.ok) reportError = chk.error;
     else { reportFile = chk.rel; reportHash = sha256(readFileSync(chk.abs, 'utf8')); }

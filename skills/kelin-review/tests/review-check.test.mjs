@@ -361,3 +361,40 @@ test('review-check refuses combining --gate and --review and detects switching b
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('legacy review.md still fails closed on v0.35.1 non-zero or malformed open_p0/open_p1 frontmatter without body-scan bypass', () => {
+  const dir = initRepo();
+  try {
+    mkdirSync(path.join(dir, '.kelin'), { recursive: true });
+    const reportPath = path.join(dir, '.kelin', 'review.md');
+
+    writeFileSync(reportPath, '---\nverdict: findings\nopen_p0: 0\nopen_p1: 1\n---\n## 审查结论\nLooks clean.\n');
+    const openBlocked = spawnSync(process.execPath, [script, '--root', dir, '--write'], { encoding: 'utf8' });
+    assert.equal(openBlocked.status, 1);
+    assert.equal(JSON.parse(openBlocked.stdout).status, 'BLOCKED');
+
+    for (const md of [
+      '---\nverdict: clean\nopen_p0: 0\nopen_p1: 1\n---\n## 审查结论\nClean.\n',
+      '---\nopen_p0: 1\n---\n## 审查结论\nClean.\nCLEAN\n',
+    ]) {
+      assert.equal(evaluateReviewReport(md).reason, 'frontmatter-verdict-count-mismatch', md);
+      assert.equal(hasUnresolvedHighSeverity(md), true, md);
+      writeFileSync(reportPath, md);
+      assert.equal(spawnSync(process.execPath, [script, '--root', dir, '--write'], { encoding: 'utf8' }).status, 2, md);
+    }
+
+    for (const badFm of ['open_p0: -1', 'open_p1: "0"', 'open_p0: 01', 'open_p1: abc', 'open_p0: 0\nopen_p0: 0']) {
+      const md = `---\nverdict: clean\n${badFm}\n---\n## 审查结论\n无问题\n`;
+      assert.equal(evaluateReviewReport(md).reason, 'frontmatter-invalid-counts', badFm);
+      assert.equal(hasUnresolvedHighSeverity(md), true, badFm);
+      writeFileSync(reportPath, md);
+      assert.equal(spawnSync(process.execPath, [script, '--root', dir, '--write'], { encoding: 'utf8' }).status, 2, badFm);
+    }
+
+    // Zero counts do NOT bypass normal legacy body scan (structured gates belong in review-gate.json)
+    const zeroBodyScan = '---\nverdict: clean\nopen_p0: 0\nopen_p1: 0\n---\n## 审查结论\n上轮 P1 未打标\n';
+    assert.equal(hasUnresolvedHighSeverity(zeroBodyScan), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

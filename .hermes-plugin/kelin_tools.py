@@ -223,6 +223,11 @@ def _handle_gate(args: dict[str, Any]) -> str:
             if rev_resolved != root and root not in rev_resolved.parents:
                 return _dump({"ok": False, "error": f"review_file 越出项目目录: {raw_review}"})
             argv.extend(["--review", str(rev_abs)])
+        if args.get("render") is True:
+            _, kelin_err = rt.assert_safe_subpath(root, ".kelin")
+            if kelin_err:
+                return _dump({"ok": False, "error": kelin_err})
+            argv.append("--render")
         if args.get("write_stamp") is True:
             _, stamp_err = rt.assert_safe_subpath(root, ".kelin", "review.json")
             if stamp_err:
@@ -357,7 +362,8 @@ TOOL_SPECS: dict[str, tuple[str, dict[str, Any], list[str], str]] = {
             "action": {"type": "string", "enum": ["gate_scan", "review_check", "preflight", "neat_check", "health"]},
             "root": {"type": "string", "description": "Target project directory path."},
             "base": {"type": "string", "description": "Optional git base ref for gate_scan."},
-            "review_file": {"type": "string", "description": "Path to review markdown for review_check (default .kelin/review.md)."},
+            "review_file": {"type": "string", "description": "Path to review gate JSON or legacy markdown for review_check (default .kelin/review-gate.json, fallback .kelin/review.md)."},
+            "render": {"type": "boolean", "description": "Render companion markdown report from JSON review gate during review_check (default false)."},
             "write_stamp": {"type": "boolean", "description": "Write review fingerprint stamp during review_check (default false)."},
         },
         ["action", "root"],
