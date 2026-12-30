@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 export const CODEX_DEFAULT_MODEL = 'gpt-6.3-astra';
-export const CODEX_DEFAULT_REASONING_EFFORT = 'max';
+export const CODEX_DEFAULT_REASONING_EFFORT = 'high';
 export const configPath = path.join(homedir(), '.kelin', 'delegate.json');
 export const stageRoles = {
   intake: 'diagnose', map: 'diagnose', design: 'diagnose', 'plan-review': 'critique',

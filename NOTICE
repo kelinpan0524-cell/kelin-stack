@@ -17,6 +17,11 @@ This project is an independent ZCode & Antigravity implementation inspired by:
 - open-pstack, https://github.com/ericlitman/open-pstack
   Copyright Eric Litman, MIT License. Verification-skill architecture and the
   exact-head evidence model.
+- brainmaxxing, https://github.com/poteto/brainmaxxing
+  Copyright Lauren Tan, MIT License. Inspired asymmetric conversation history
+  mining for recurring corrections, the cross-task durability test, skill/note
+  audit snapshots with early-exit gating, reversible-action bias, and
+  front-loaded delegation context.
 - ponytail, https://github.com/DietrichGebert/ponytail
   Copyright Dietrich Gebert, MIT License. The necessity ladder, the
   over-engineering review rubric, the audit report structure, and the

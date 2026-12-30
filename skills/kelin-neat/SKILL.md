@@ -92,27 +92,24 @@ node "$SKILL_DIR"/scripts/neat-check.mjs --root . --agent-prose
 | 事实 | 原说法 | 权威值 | 证据 |
 ```
 
+## 定期技能与记忆体检（Meditate）
+
+按“高信号 + 高频/高损”双门槛定期给技能集合与笔记做瘦身、互审与早停判定（脱敏快照、`< 3` 条早停）：
+
+```sh
+node "$SKILL_DIR"/scripts/skill-audit.mjs --skills "<skills-dir>" --docs "<notes-dir>" --snapshot /tmp/kelin-meditate.md
+```
+
+规程见 [references/meditate.md](references/meditate.md)。
+
 ## 轻量与完整
 
-- **轻量**：单项目、文档少于 10 篇。跑脚本 → 改冲突 → 复验，10 分钟。
-- **完整**：多项目、有发布流程、规则文件多。逐个事实面建矩阵，逐条验证，最后才动笔。
-
-拿不准走轻量；轻量不够再扩大。
-
-## 和别的 skill 的关系
-
-- `kelin-agents`：AGENTS.md 是“规则”面，长度和内容由它管；
-- `kelin-legacy`：老仓库改造前先做一次 neat，避免继承旧偏见；
-- `kelin-audit`：全仓审计时把“文档矛盾”作为一类；
-- `kelin-mode` 的 done 阶段：先 neat 再 reflect，避免把旧说法写进复盘。
+- **轻量**：<10 篇文档，跑脚本改冲突并复验。
+- **完整**：多项目/规则文件多，逐面建矩阵并验证。
 
 ## 反模式
 
-- 把 README 复制成 docs 的第二份；
-- 凭印象改文档，不改代码；
-- 旧计划永远留着，谁都不知道哪份有效；
-- 删除前不问，或者问完不改；
-- 只跑 `git status` 干净就宣布“全部同步”。
+- 把 README 复制成 docs；凭印象改文档；保留过期旧计划；未确认就删文件。
 
 ## 下游衔接
 

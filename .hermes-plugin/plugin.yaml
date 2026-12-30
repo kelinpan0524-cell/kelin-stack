@@ -1,7 +1,7 @@
 name: kelin-stack
 label: Kelin Stack
 kind: standalone
-version: 0.33.0
+version: 0.34.0
 author: Arono
 platforms:
   - linux

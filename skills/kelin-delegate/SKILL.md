@@ -17,7 +17,7 @@ disable-model-invocation: true
 ```sh
 node "$SKILL_DIR"/scripts/delegate.mjs onboard --scan
 node "$SKILL_DIR"/scripts/stages.mjs show
-node "$SKILL_DIR"/scripts/stages.mjs set plan-review --runner codex --model gpt-6.3-astra --reasoning-effort max
+node "$SKILL_DIR"/scripts/stages.mjs set plan-review --runner codex --model gpt-6.3-astra --reasoning-effort high
 node "$SKILL_DIR"/scripts/stages.mjs set build --runner antigravity --timeout 3600
 node "$SKILL_DIR"/scripts/stages.mjs accept
 node "$SKILL_DIR"/scripts/stages.mjs reset review --host workbuddy
@@ -51,7 +51,7 @@ node "$SKILL_DIR"/scripts/delegate.mjs run --role review --workspace "<原路径
 ```
 
 - 返回固定 JSON：`status / runner / session_id / resumable / workspace_dirty_after / response`；`review` 从未截断原文末行提取 `verdict: CLEAN | FINDINGS | MISSING`（末行缺失按审查失败处理，严禁当无发现）。
-- `codex` 全角色（含续接）默认传 `-m gpt-6.3-astra` 与 `-c model_reasoning_effort="max"`，临时覆盖用 `--model`/`--reasoning-effort`（agy 对应 `--model`/`--effort`）。
+- `codex` 全角色（含续接）默认传 `-m gpt-6.3-astra` 与 `--effort high`，临时覆盖用 `--model`/`--reasoning-effort`（agy 对应 `--model`/`--effort`）。
 - 首轮 `review`/`critique` 自动注入仓库基线分支的 `REVIEW.md`（防待审分支改口径；未合入版本加 `--allow-worktree-review-policy`，跳过加 `--no-review-policy`，`--session` 不重复注入）。
 - `NEEDS_ROLE_CHOICE`（退出码 12）问一次再存；`USE_HOST`（退出码 13）由当前助手处理。读类回来核对 `workspace_dirty_after` 为空。codex 与 agy 支持 `--session` 续接，zcode 不支持。
 - 默认时限：agy 开发 60 分钟、只读 30 分钟，其他 10 分钟（`--timeout <秒>` 覆盖）；超时、报错或空回包均判失败，先查改动与进程再续做。
@@ -59,7 +59,7 @@ node "$SKILL_DIR"/scripts/delegate.mjs run --role review --workspace "<原路径
 
 ## 提示词五要素与下游衔接
 
-提示词写清：目标与边界、完成标准、1–4 个入口文件、真实验证命令、汇报格式。`review` 只拦有可达触发、后果与证据的 P0/P1（P2/P3 放行），常态 2 轮、收敛最多 4 轮，末行必须写 `CLEAN` 或 `FINDINGS`。
+提示词写清目标边界、完成标准、入口、验证与汇报，并前加载已查清分析减少重探，禁带原始密钥、客户数据或私人记忆。`review` 只拦有证据的 P0/P1，末行写 `CLEAN` 或 `FINDINGS`。
 
 | 下一步 | 去哪 |
 | --- | --- |

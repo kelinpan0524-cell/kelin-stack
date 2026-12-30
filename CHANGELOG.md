@@ -1,5 +1,15 @@
 # Changelog
 
+# 0.34.0（2026-12-30）
+
+吸收 `poteto/brainmaxxing`（MIT）的高价值自省与体检闭环（保持 **31 技能 = 4 核心入口 + 27 静音专职**），并修复 `kelin-delegate` 默认 Codex 思考档位与弃用参数：
+
+- **历史纠偏挖掘与反思四路分流（`kelin-reflect`）**：新增零依赖 `skills/kelin-reflect/scripts/mine-history.mjs`（支持 Antigravity / Codex / Claude Code、非对称截断、混排与缺 workspace 元数据默认隔离、独占输出目录 + `wx`/`0o600` 防软链逃逸与防旧批次混读、导出前脱敏含空格/分号引号口令）与 `references/history-mining.md`；`SKILL.md` 补「跨任务耐久性测试」与「直接修对应 Skill」路由。
+- **技能与记忆定期联合体检（`kelin-neat`）**：新增零依赖 `skills/kelin-neat/scripts/skill-audit.mjs`（frontmatter、description 阈值与常驻/静音字符统计、断链/重复标题/孤立笔记/密钥检查、脱敏单文件快照、`skippedSymlinks` 记录与 `< 3` 早停门）与 `references/meditate.md`。
+- **原则与委托增强及署名（`kelin-principles` / `kelin-delegate` / `NOTICE`）**：补充可逆低风险本地改动先做完交复核、迁完调用方立刻删老接口、派工前加载已查清分析与禁带敏感信息，并在 `NOTICE` 登记 `poteto/brainmaxxing`（MIT）。
+- **Codex 默认思考档位与参数修复（`kelin-delegate`）**：基于 `codex-cli 0.180.0-alpha.5.1` 实测（`max` 档跑满 9 分钟超时且 `-c model_reasoning_effort` 已弃用），默认 `CODEX_DEFAULT_REASONING_EFFORT` 由 `max` 改为 `high`，参数迁移至原生 `--effort <LEVEL>`（首次与 `resume` 均生效），同步更新 `docs/support-matrix.md` 与单测。
+- **验证器冒烟断言（`dev/verify-stack/scripts/catalog-tools.mjs`）**：补充 `mine-history.mjs` 与 `skill-audit.mjs` 3 条冒烟断言（67/67 通过）。
+
 # 0.33.0（2026-12-19）
 
 完成 P1 架构瘦身与结构门禁加固：技能目录由 41 精简至 **31（4 核心入口 + 27 静音专职）**、4 个仓库自维元技能迁入 `dev/`、24 个核心单测迁入根 `tests/`、全部长运行脚本拆分至 ≤500 行、补齐升级清理与 5 项零 LLM 文档防漂移守门（零破坏 `hermes-kelin-lead` 跨仓契约）：
