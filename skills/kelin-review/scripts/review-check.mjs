@@ -87,13 +87,30 @@ const OK_REVIEWER_STATES = new Set(['ok', 'pass', 'passed', 'clean', 'findings']
 const VALID_FM_VERDICTS = new Set(['clean', 'findings']);
 const FAILED_FM_VERDICTS = new Set(['failed', 'fail', 'error', 'timeout']);
 const FAILURE_DECLARATION_RE = /^\s*#{0,6}\s*(审查失败|review\s+failure)\s*[:：]/im;
+const TABLE_SEP_RE = /^\|?[\s:-]+\|[\s|:-]*$/;
+const HR_RE = /^[-*_]{3,}$/;
+const ACTIVE_COUNT_RE = /\bP[01]\s*[:=]\s*[1-9]\d*\b/i;
+const ACTIVE_HIGH_HEADING_RE = /^#{1,6}\s*(?:未解决的?\s*)?P[01](?:\s*[/、,]\s*P[01])*\b/i;
+const SUMMARY_HEADING_RE = /^#{1,6}\s*P0\s*(?:[-–—~]\s*P[23]|[/、,]\s*P1\s*[/、,]\s*P[23])\b/i;
+const ZERO_PLACEHOLDER_RE = /^(?:[-*+]\s*)?(?:(?:P[01](?:\s*[/、,]\s*P[01])*\s*[:=：]\s*)?(?:[(（]\s*)?(?:无|没有|none|0|n\/a)(?:\s*[)）])?[。.]?|P[01]\s*[:=]\s*0(?:\s*[/、,]\s*P[01]\s*[:=]\s*0)*)$/i;
+const EXPLICIT_TABLE_CELL_RE = /^\|.*\|\s*(?:已修复|已解决|已关闭|fixed|resolved|closed|wontfix|dismissed)\s*\|/i;
+const EXPLICIT_STATUS_FIELD_RE = /(?:^|[\s|;；,，(（\[【])(?:状态|status)\s*[:：]\s*(?:已修复|已解决|已关闭|fixed|resolved|closed|wontfix|dismissed)(?=$|[\s|;；,，)）\]】.。])/i;
+const LEADING_TAG_RE = /^(?:[-*+]|\d+\.)\s*(?:\[|【)\s*(?:已修复|已解决|已关闭|fixed|resolved|closed|wontfix|dismissed)\s*(?:\]|】)(?:\s|$|:|：)/i;
+
+const isClosedLine = (line) => /^[-*+]\s*\[[xX]\]/.test(line) || (
+  !/^[-*+]\s*\[\s\]/.test(line)
+  && (EXPLICIT_TABLE_CELL_RE.test(line) || EXPLICIT_STATUS_FIELD_RE.test(line) || LEADING_TAG_RE.test(line))
+);
+
+const emptyFrontmatter = (body) => ({
+  present: false, verdict: null, failedReviewers: [],
+  countsPresent: false, countsValid: false, countsError: null, openP0: null, openP1: null, body,
+});
 
 const parseFrontmatter = (text) => {
   const raw = String(text || '').replace(/^\uFEFF/, '');
   const lines = raw.split(/\r?\n/);
-  if (!/^---[ \t]*$/.test(lines[0] || '')) {
-    return { present: false, verdict: null, failedReviewers: [], body: raw };
-  }
+  if (!/^---[ \t]*$/.test(lines[0] || '')) return emptyFrontmatter(raw);
   let closeIdx = -1;
   for (let i = 1; i < lines.length; i += 1) {
     if (/^(---|\.\.\.)[ \t]*$/.test(lines[i])) {
@@ -101,11 +118,15 @@ const parseFrontmatter = (text) => {
       break;
     }
   }
-  if (closeIdx < 0) return { present: false, verdict: null, failedReviewers: [], body: raw };
+  if (closeIdx < 0) return emptyFrontmatter(raw);
 
   let verdict = null;
   const failedReviewers = [];
   let blockKey = '';
+  const seenCounts = new Set();
+  const countValues = { open_p0: null, open_p1: null };
+  let countsError = null;
+  const setCountError = (msg) => { if (!countsError) countsError = msg; };
   const checkReviewerPair = (name, rawStatus) => {
     const status = rawStatus.replace(/^['"]|['"]$/g, '').trim().toLowerCase();
     if (!OK_REVIEWER_STATES.has(status)) failedReviewers.push(`${name.trim()}:${status || 'empty'}`);
@@ -114,7 +135,7 @@ const parseFrontmatter = (text) => {
   for (const line of lines.slice(1, closeIdx)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
-    if (/^[ \t]+/.test(line) && blockKey) {
+    if (/^[ \t]+/.test(line)) {
       if (blockKey === 'reviewers') {
         const pair = /^(?:-\s*)?([^:#\s][^:#]*?)\s*:\s*(.*)$/.exec(trimmed);
         if (pair) checkReviewerPair(pair[1], pair[2].replace(/\s+#.*$/, ''));
@@ -131,6 +152,15 @@ const parseFrontmatter = (text) => {
     const kv = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(trimmed);
     if (!kv) continue;
     const key = kv[1].toLowerCase();
+    if (key === 'open_p0' || key === 'open_p1') {
+      if (seenCounts.has(key)) { setCountError(`duplicate ${key}`); continue; }
+      seenCounts.add(key);
+      const rawCount = kv[2].replace(/(?:^|\s+)#.*$/, '').trim();
+      const parsed = /^\d+$/.test(rawCount) ? Number(rawCount) : NaN;
+      if (!Number.isSafeInteger(parsed)) setCountError(`invalid ${key}`);
+      else countValues[key] = parsed;
+      continue;
+    }
     const val = kv[2].replace(/\s+#.*$/, '').replace(/^['"]|['"]$/g, '').trim();
     if (key === 'verdict') {
       verdict = val.toLowerCase();
@@ -147,75 +177,90 @@ const parseFrontmatter = (text) => {
       else if (!/^(\[\s*\]|none|null|0|false)$/i.test(val)) failedReviewers.push(val);
     }
   }
-  return { present: true, verdict, failedReviewers, body: lines.slice(closeIdx + 1).join('\n') };
+  const countsPresent = seenCounts.size > 0;
+  if (countsPresent) {
+    if (!seenCounts.has('open_p0')) setCountError('missing open_p0');
+    if (!seenCounts.has('open_p1')) setCountError('missing open_p1');
+  }
+  const countsValid = countsPresent && !countsError;
+  return {
+    present: true, verdict, failedReviewers, countsPresent, countsValid, countsError,
+    openP0: countsValid ? countValues.open_p0 : null,
+    openP1: countsValid ? countValues.open_p1 : null,
+    body: lines.slice(closeIdx + 1).join('\n'),
+  };
 };
 
 const hasBodySubstance = (body) => stripHtmlComments(body).split(/\r?\n/).some((rawLine) => {
   const line = rawLine.trim();
-  if (!line) return false;
-  if (/^#{1,6}(?:\s|$)/.test(line)) return false;
-  if (/^[-*_]{3,}$/.test(line)) return false;
-  if (/^(`{3,}|~{3,})/.test(line)) return false;
-  if (/^Worktree-Fingerprint\s*:/i.test(line)) return false;
-  return true;
+  return Boolean(line) && !/^#{1,6}(?:\s|$)|^[-*_]{3,}$|^(`{3,}|~{3,})|^Worktree-Fingerprint\s*:/i.test(line);
 });
 
 export const extractTrailingVerdict = (text) => {
-  const lines = stripHtmlComments(text)
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const lines = stripHtmlComments(text).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (!lines.length) return null;
   let last = lines[lines.length - 1];
-  if (/^(`{3,}|~{3,})$/.test(last) && lines.length >= 2) {
-    last = lines[lines.length - 2];
-  }
+  if (/^(`{3,}|~{3,})$/.test(last) && lines.length >= 2) last = lines[lines.length - 2];
   return last === 'CLEAN' || last === 'FINDINGS' ? last.toLowerCase() : null;
 };
 
 export function evaluateReviewReport(markdown) {
+  const fail = (verdict, source, reason) => ({ ok: false, verdict, source, reason });
   const raw = String(markdown || '');
-  if (!raw.trim()) return { ok: false, verdict: null, source: 'none', reason: 'empty' };
+  if (!raw.trim()) return fail(null, 'none', 'empty');
   const fm = parseFrontmatter(raw);
-  if (fm.failedReviewers.length > 0) {
-    return { ok: false, verdict: 'failed', source: 'frontmatter', reason: 'frontmatter-reviewer-failed' };
-  }
+  if (fm.failedReviewers.length > 0) return fail('failed', 'frontmatter', 'frontmatter-reviewer-failed');
+  if (fm.countsPresent && !fm.countsValid) return fail('failed', 'frontmatter', 'frontmatter-invalid-counts');
+  const countMismatch = fm.countsPresent && fm.countsValid && (fm.openP0 > 0 || fm.openP1 > 0);
   if (fm.present && fm.verdict !== null) {
-    if (FAILED_FM_VERDICTS.has(fm.verdict)) {
-      return { ok: false, verdict: 'failed', source: 'frontmatter', reason: 'frontmatter-failed' };
-    }
-    if (!VALID_FM_VERDICTS.has(fm.verdict)) {
-      return { ok: false, verdict: null, source: 'frontmatter', reason: 'frontmatter-invalid-verdict' };
-    }
-    if (!hasBodySubstance(fm.body)) {
-      return { ok: false, verdict: null, source: 'frontmatter', reason: 'frontmatter-empty-body' };
-    }
+    if (FAILED_FM_VERDICTS.has(fm.verdict)) return fail('failed', 'frontmatter', 'frontmatter-failed');
+    if (!VALID_FM_VERDICTS.has(fm.verdict)) return fail(null, 'frontmatter', 'frontmatter-invalid-verdict');
+    if (countMismatch && fm.verdict === 'clean') return fail('failed', 'frontmatter', 'frontmatter-verdict-count-mismatch');
+    if (!hasBodySubstance(fm.body)) return fail(null, 'frontmatter', 'frontmatter-empty-body');
     return { ok: true, verdict: fm.verdict, source: 'frontmatter', reason: null };
   }
-  if (FAILURE_DECLARATION_RE.test(stripFenced(fm.body))) {
-    return { ok: false, verdict: 'failed', source: 'none', reason: 'failure-declaration' };
-  }
+  if (FAILURE_DECLARATION_RE.test(stripFenced(fm.body))) return fail('failed', 'none', 'failure-declaration');
   const trailing = extractTrailingVerdict(fm.body);
-  if (!trailing) return { ok: false, verdict: null, source: 'none', reason: 'missing-verdict' };
+  if (!trailing) return fail(null, 'none', 'missing-verdict');
+  if (countMismatch && trailing === 'clean') return fail('failed', 'frontmatter', 'frontmatter-verdict-count-mismatch');
   return { ok: true, verdict: trailing, source: 'trailing-line', reason: null };
 }
 
 export const hasVerdictRecord = (text) => evaluateReviewReport(text).ok;
 
 export function hasUnresolvedHighSeverity(markdown) {
-  const clean = stripFenced(parseFrontmatter(markdown).body);
-  const explicitTableCellRe = /^\|.*\|\s*(?:已修复|已解决|已关闭|fixed|resolved|closed|wontfix|dismissed)\s*\|/i;
-  const explicitStatusFieldRe = /(?:^|[\s|;；,，(（\[【])(?:状态|status)\s*[:：]\s*(?:已修复|已解决|已关闭|fixed|resolved|closed|wontfix|dismissed)(?=$|[\s|;；,，)）\]】.。])/i;
-  const leadingTagRe = /^(?:[-*+]|\d+\.)\s*(?:\[|【)\s*(?:已修复|已解决|已关闭|fixed|resolved|closed|wontfix|dismissed)\s*(?:\]|】)(?:\s|$|:|：)/i;
+  const fm = parseFrontmatter(markdown);
+  const clean = stripFenced(fm.body);
+  if (fm.countsPresent) {
+    if (!fm.countsValid || fm.openP0 > 0 || fm.openP1 > 0) return true;
+    const lines = clean.split(/\r?\n/);
+    let highSectionLevel = 0;
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i].trim();
+      if (!line || TABLE_SEP_RE.test(line) || HR_RE.test(line)) continue;
+      if (ACTIVE_COUNT_RE.test(line)) return true;
+      if (ACTIVE_HIGH_HEADING_RE.test(line) && !SUMMARY_HEADING_RE.test(line)) {
+        const level = /^(#{1,6})/.exec(line)[1].length;
+        highSectionLevel = highSectionLevel ? Math.min(highSectionLevel, level) : level;
+        continue;
+      }
+      const heading = /^(#{1,6})(?:\s|$)/.exec(line);
+      if (heading) {
+        if (heading[1].length <= highSectionLevel) highSectionLevel = 0;
+        continue;
+      }
+      if (!highSectionLevel) continue;
+      if (line.includes('|') && TABLE_SEP_RE.test((lines[i + 1] || '').trim())) continue;
+      if (ZERO_PLACEHOLDER_RE.test(line) || isClosedLine(line)) continue;
+      return true;
+    }
+    return false;
+  }
   for (const rawLine of clean.split(/\r?\n/)) {
     const line = rawLine.trim();
-    if (!line || /^\|?[\s:-]+\|[\s|:-]*$/.test(line)) continue;
-    if (/\bP[01]\s*[:=]\s*[1-9]\d*\b/i.test(line)) return true;
-    if (/^[-*+]\s*\[[xX]\]/.test(line)) continue;
-    const isClosedItem =
-      !/^[-*+]\s*\[\s\]/.test(line)
-      && (explicitTableCellRe.test(line) || explicitStatusFieldRe.test(line) || leadingTagRe.test(line));
-    if (isClosedItem) continue;
+    if (!line || TABLE_SEP_RE.test(line)) continue;
+    if (ACTIVE_COUNT_RE.test(line)) return true;
+    if (isClosedLine(line)) continue;
 
     const scrubbed = line
       .replace(/\bP0\s*[-–—~]\s*P[123]\b/gi, '')
@@ -254,21 +299,14 @@ const main = () => {
   const inspectMode = !args.includes('--write') && !args.includes('--print');
   let stampData = null;
   if (inspectMode && !reviewFile && existsSync(stampFile)) {
-    try {
-      stampData = JSON.parse(readFileSync(stampFile, 'utf8'));
-    } catch {
-      stampData = null;
-    }
+    try { stampData = JSON.parse(readFileSync(stampFile, 'utf8')); } catch { stampData = null; }
   }
 
   const repoReal = realpathSync(wt.repo);
   const isInsideRepo = (candidatePath) => candidatePath === repoReal || candidatePath.startsWith(`${repoReal}${path.sep}`);
   const canonicalizeParent = (targetPath) => {
-    try {
-      return path.join(realpathSync(path.dirname(targetPath)), path.basename(targetPath));
-    } catch {
-      return path.resolve(targetPath);
-    }
+    try { return path.join(realpathSync(path.dirname(targetPath)), path.basename(targetPath)); }
+    catch { return path.resolve(targetPath); }
   };
   let activeReviewPath = '';
   let storedReportFile = '';
@@ -315,12 +353,20 @@ const main = () => {
   let reportVerdict = 'stamp-only';
   let reportBody = '';
   let reportEval = { ok: false, verdict: null, source: 'none', reason: 'missing-report' };
+  let reportFm = null;
   if (activeReviewPath) {
     reportBody = readFileSync(activeReviewPath, 'utf8');
     reportHash = createHash('sha256').update(reportBody).digest('hex');
+    reportFm = parseFrontmatter(reportBody);
     reportEval = evaluateReviewReport(reportBody);
     reportVerdict = hasUnresolvedHighSeverity(reportBody) ? 'blocked' : 'clean';
   }
+  const countMeta = reportFm
+    ? {
+      countSource: reportFm.countsPresent ? 'frontmatter' : 'body-scan',
+      ...(reportFm.countsPresent && reportFm.countsValid ? { openCounts: { p0: reportFm.openP0, p1: reportFm.openP1 } } : {}),
+    }
+    : {};
 
   const record = {
     fingerprint: wt.fingerprint,
@@ -330,6 +376,7 @@ const main = () => {
     files: wt.files,
     verdict: reportVerdict,
     reportHash,
+    ...countMeta,
     ...(storedReportFile ? { reportFile: storedReportFile } : {}),
     createdAt: new Date().toISOString(),
   };
@@ -345,9 +392,14 @@ const main = () => {
       process.exit(2);
     }
     if (!reportEval.ok) {
-      const hint = reportEval.verdict === 'failed'
-        ? `--write refused (${reportEval.reason}): report records an unresolved review failure; resolve it before stamping a valid verdict`
-        : `--write requires a valid review verdict (${reportEval.reason}): add frontmatter verdict: clean|findings with notes, or end with CLEAN/FINDINGS`;
+      let hint = `--write requires a valid review verdict (${reportEval.reason}): add frontmatter verdict: clean|findings with notes, or end with CLEAN/FINDINGS`;
+      if (reportEval.reason === 'frontmatter-invalid-counts') {
+        hint = `--write refused (${reportEval.reason}): open_p0 and open_p1 must both be bare non-negative integers (${reportFm?.countsError || 'invalid'})`;
+      } else if (reportEval.reason === 'frontmatter-verdict-count-mismatch') {
+        hint = `--write refused (${reportEval.reason}): verdict clean contradicts non-zero open_p0/open_p1`;
+      } else if (reportEval.verdict === 'failed') {
+        hint = `--write refused (${reportEval.reason}): report records an unresolved review failure; resolve it before stamping a valid verdict`;
+      }
       console.error(hint);
       process.exit(2);
     }
@@ -417,6 +469,7 @@ const main = () => {
     source: source || null,
     verdict: reportVerdict,
     reportHash,
+    ...countMeta,
     fingerprint: wt.fingerprint,
     head: wt.head,
     branch: wt.branch,

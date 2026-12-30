@@ -25,7 +25,7 @@ node "$SKILL_DIR"/scripts/gate-scan.mjs --base origin/main
 
 - 缺失/空输出/超时（`--timeout`）/异常退出 = **显性失败**（点名谁与原因），禁当“无发现”。
 - 必需审查者全返回合法裁决且主裁裁决后，才可签 `CURRENT`/放行合并；有未消解失败时 P0/P1=0 也禁签。
-- `review-check --write` 与 `kelin-mode advance` 共用 `evaluateReviewReport`：推荐 YAML frontmatter `verdict: clean | findings | failed`（可选 `reviewers:`，任一非 `ok`/`pass`/`clean`/`findings` 拒签）；兼容末行 `CLEAN`/`FINDINGS`，非代码块行首拦“审查失败 / Review Failure”。
+- `review-check --write` 与 `kelin-mode advance` 共用 `evaluateReviewReport`：推荐 YAML frontmatter `verdict: clean | findings | failed` 与成对 `open_p0` / `open_p1` 裸非负整数计数（可选 `reviewers:`，任一非 `ok`/`pass`/`clean`/`findings` 拒签）；兼容末行 `CLEAN`/`FINDINGS`，非代码块行首拦“审查失败 / Review Failure”。
 
 ## Lead Judgment 与委托契约
 
@@ -50,6 +50,8 @@ node "$SKILL_DIR"/scripts/review-check.mjs           # 复核（仅 CURRENT 有�
 ```markdown
 ---
 verdict: findings
+open_p0: 0
+open_p1: 1
 ---
 ## 审查结论
 P0: 0 / P1: 1 / P2: 2 / P3: 1 —— 修完 P1 再交付
@@ -58,6 +60,8 @@ P0: 0 / P1: 1 / P2: 2 / P3: 1 —— 修完 P1 再交付
 ## 已检查且没问题
 - 权限：复用鉴权中间件（`src/auth.ts:12`）
 ```
+
+在 frontmatter 中成对声明 `open_p0: 0` 与 `open_p1: 0` 后，复盘正文可自由提及上轮已修 P0/P1 而免加 `[已关闭]` 前缀误报（但正文出现 `P1: 1` 类非零计数或未清零的 `## P0`/`## P1` 章节仍会阻断）。
 
 | 下一步 | 去哪 |
 | --- | --- |

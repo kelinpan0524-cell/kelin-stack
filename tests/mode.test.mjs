@@ -1629,3 +1629,56 @@ test('advance --to supports allowlisted gate-free transitions, records history, 
   assert.equal(writerBlockedCode, 1, 'active background writer must block reflect --to done');
   assert.match(writerBlockedOut, /Background writer/);
 });
+
+test('mode advance review->refine enforces structured frontmatter open_p0/open_p1 counts end-to-end', async () => {
+  const reviewCheckScript = path.resolve(import.meta.dirname, '..', 'skills', 'kelin-review', 'scripts', 'review-check.mjs');
+  const root = await mkdtemp(path.join(tmpdir(), 'kelin-mode-fm-counts-'));
+  const gitIn = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+  gitIn(['init', '-q', '-b', 'feat/review-counts']);
+  gitIn(['config', 'user.email', 'm@example.invalid']);
+  gitIn(['config', 'user.name', 'm']);
+  await writeFile(path.join(root, '.gitignore'), '.kelin/*\n!.kelin/ci/\n');
+  await writeFile(path.join(root, 'a.mjs'), 'export const a = 1;\n');
+  gitIn(['add', '-A']);
+  gitIn(['commit', '-qm', 'init']);
+
+  assert.equal(run(['init', '--mode', 'feature'], root).code, 0);
+  assert.equal(run(['advance', '--to', 'design'], root).code, 0);
+  await writeReviewedPlan(root, validStandardPlan);
+  assert.equal(run(['advance'], root).code, 0);
+  assert.equal(run(['advance'], root).code, 0);
+  await writeValidAcceptance(root);
+  assert.equal(run(['advance'], root).code, 0);
+  assert.equal(JSON.parse(run(['status'], root).stdout).phase, 'review');
+
+  // Non-zero open_p1 blocks review->refine even when body has no P1 mentions
+  await artifact(root, 'review.md', '---\nverdict: findings\nopen_p0: 0\nopen_p1: 1\n---\n## 审查结论\nLooks clean.\n');
+  const openCountBlocked = run(['advance'], root);
+  assert.equal(openCountBlocked.code, 1);
+  assert.match(openCountBlocked.stdout, /unresolved P0\/P1/);
+
+  // Malformed / half-pair counts block review->refine fail-closed
+  for (const badFm of ['open_p0: 0', 'open_p0: 0\nopen_p1: "0"', 'open_p0: -1\nopen_p1: 0']) {
+    await artifact(root, 'review.md', `---\nverdict: clean\n${badFm}\n---\n## 审查结论\n无问题\n`);
+    assert.equal(run(['advance'], root).code, 1, badFm);
+  }
+
+  // Contradiction (open_p0/open_p1 = 0 but open ## P1 section) blocks review->refine
+  await artifact(root, 'review.md', '---\nverdict: clean\nopen_p0: 0\nopen_p1: 0\n---\n## P1\n1. `a.mjs:1` bug\n');
+  assert.equal(run(['advance'], root).code, 1);
+
+  // Structured open_p0: 0 + open_p1: 0 allows narrative P1 recap without [已关闭] and advances review->refine
+  await artifact(
+    root,
+    'review.md',
+    '---\nverdict: clean\nopen_p0: 0\nopen_p1: 0\n---\n## 审查结论\n上轮 2 条 P1 已修复验证通过，无新增阻塞。\n',
+  );
+  const stampOut = execFileSync(process.execPath, [reviewCheckScript, '--root', root, '--write'], { cwd: root, encoding: 'utf8' });
+  const stampJson = JSON.parse(stampOut);
+  assert.equal(stampJson.status, 'CURRENT');
+  assert.equal(stampJson.countSource, 'frontmatter');
+  assert.deepEqual(stampJson.openCounts, { p0: 0, p1: 0 });
+  const advanced = run(['advance'], root);
+  assert.equal(advanced.code, 0, advanced.stdout);
+  assert.equal(JSON.parse(advanced.stdout).phase, 'refine');
+});
