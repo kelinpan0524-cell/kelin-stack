@@ -65,7 +65,7 @@ const SECTION_MATCHERS = {
   goal: (t) => !SECTION_MATCHERS.nonGoals(t) && /(?:目标|\bgoals?\b|\bobjectives?\b)/i.test(t),
   acceptance: (t) => /(?:验收标准|验收|完成条件|\bacceptance(?:\s+criteria)?\b|\bdefinition\s+of\s+done\b)/i.test(t),
   next: (t) => /(?:下一步|\bnext(?:\s+steps?)?\b|\baction\s+items?\b)/i.test(t),
-  tasks: (t) => !SECTION_MATCHERS.next(t) && /(?:任务拆解|任务|拆解|实施|\btasks?\b|\bsteps?\b|\bimplementation(?:\s+plan|\s+steps?)?\b|\bwork\s+items?\b)/i.test(t),
+  tasks: (t) => !SECTION_MATCHERS.next(t) && /(?:任务拆解|任务|拆解|实施(?:步骤|计划|任务|清单)|\btasks?\b|\bsteps?\b|\bimplementation(?:\s+plan|\s+steps?)?\b|\bwork\s+items?\b)/i.test(t),
   risks: (t) => /(?:风险|回滚|\brisks?\b|\brollback\b|\bmitigations?\b)/i.test(t),
   approach: (t) => /(?:方案|推荐|取舍|\bapproach\b|\boptions?\b|\brecommendation\b|\bproposal\b|\bdesign\b|\btrade[- ]?offs?\b|\barchitecture\b)/i.test(t),
 };
@@ -76,9 +76,10 @@ const headingMeta = (line) => {
 };
 
 const NAMED_VERIFY_RE = /(?:验证|验收|核验|verify|verification|check)\s*[:：]\s*\S+/i;
-const CMD_BACKTICK_RE = /^(?:(?:env\s+(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*)?(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:(?:node|npm|npx|pnpm|yarn|bun|deno|python3?|uv|go|cargo|make|bash|sh|zsh|curl|playwright|mvn|gradle|dotnet|swift|xcodebuild|flutter|docker|git|gh|eslint|tsc|ruff|mypy|flake8)\s+\S|(?:pytest|vitest|jest|mocha|rspec)(?:\s|$)|\.\/[A-Za-z0-9._/-]+))/i;
+const CMD_BACKTICK_RE = /^(?:(?:env\s+(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*)?(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:(?:node|npm|npx|pnpm|yarn|bun|deno|python3?|uv|go|cargo|make|bash|sh|zsh|curl|playwright|mvn|gradle|dotnet|swift|xcodebuild|flutter|docker|git|gh|eslint|tsc|ruff|mypy|flake8)\s+\S|(?:pytest|vitest|jest|mocha|rspec)(?:\s|$)|\.\/[A-Za-z0-9._/-]*[A-Za-z0-9_-]\.(?:sh|bash|zsh|bat|cmd|ps1)(?:\s|$)|\.\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9_-]+\s+\S))/i;
 const TASK_ID_RE = /^(?:(?:单元|任务|step|unit|pr)\s*[#-]?\s*\d+|[A-Za-z]+-\d+|T\d+|U\d+)/i;
 const DEP_RE = /(?:依赖|depends(?:\s+on)?|deps?)\s*[:：]\s*((?:`[^`\n]+`|[^`/|;()（\n）\]—])+)/i;
+const NO_DEP_RE = /^(?:无|none|n\/a|-|—|–)+$/i;
 const EMPTY_TOKEN_RE = /^(?:无|none|n\/a|tbd|todo|-|—|–|\?)+$/i;
 
 const stripInlineWrap = (s) => String(s || '').trim().replace(/^(?:[*_`]+)|(?:[*_`]+)$/g, '').trim();
@@ -107,29 +108,55 @@ const isTableSeparator = (line) => {
 
 const indentWidth = (ws) => ws.replace(/\t/g, '    ').length;
 
-const collapseListEntries = (entries) => {
-  const out = [];
+const isIndependentTask = (entry) => entry.isCheckbox || hasExplicitTaskId(entry.text);
+const META_BULLET_RE = /^(?:依赖|depends?(?:\s+on)?|deps?|验证|验收|核验|verify|verification|check)\s*[:：]/i;
+
+const splitTopGroups = (entries) => {
+  const groups = [];
   for (let i = 0; i < entries.length; i += 1) {
-    const entry = entries[i];
-    const children = [];
+    const root = entries[i];
+    const group = [root];
     let j = i + 1;
-    while (j < entries.length && entries[j].indent > entry.indent) {
-      children.push(entries[j]);
+    while (j < entries.length && entries[j].indent > root.indent) {
+      group.push(entries[j]);
       j += 1;
     }
+    groups.push(group);
+    i = j - 1;
+  }
+  return groups;
+};
+
+const collapseListEntries = (entries) => {
+  const out = [];
+  for (const group of splitTopGroups(entries)) {
+    const [entry, ...children] = group;
     if (!children.length) {
       out.push(entry);
       continue;
     }
-    const childrenIndependent = children.some((c) => c.isCheckbox)
-      || (!entry.isCheckbox && /[:：]\s*$/.test(entry.text) && !hasExplicitTaskId(entry.text) && !hasVerificationMethod(entry.text));
-    if (childrenIndependent) {
+    const hasIndependentChild = children.some(isIndependentTask);
+    const isGroupHeader = !isIndependentTask(entry)
+      && !hasVerificationMethod(entry.text)
+      && !DEP_RE.test(entry.text)
+      && (hasIndependentChild || (/[:：]\s*$/.test(entry.text) && !children.every((c) => META_BULLET_RE.test(c.text))));
+    if (isGroupHeader) {
       out.push(...collapseListEntries(children));
-    } else {
+      continue;
+    }
+    if (!hasIndependentChild) {
       const merged = [entry.text, ...children.map((c) => c.text).filter(Boolean)].filter(Boolean).join(' / ');
       out.push({ ...entry, text: merged });
+      continue;
     }
-    i = j - 1;
+    const metaTexts = [];
+    const childEntries = [];
+    for (const childGroup of splitTopGroups(children)) {
+      if (childGroup.some(isIndependentTask)) childEntries.push(...childGroup);
+      else metaTexts.push(...childGroup.map((c) => c.text).filter(Boolean));
+    }
+    const selfText = [entry.text, ...metaTexts].filter(Boolean).join(' / ');
+    out.push({ ...entry, text: selfText }, ...collapseListEntries(childEntries));
   }
   return out;
 };
@@ -215,7 +242,7 @@ const extractDeps = (rawDep, { fromCell = false } = {}) => {
   return text
     .split(/[,，、;；]/)
     .map(normalizeId)
-    .filter((d) => d && !EMPTY_TOKEN_RE.test(d));
+    .filter((d) => d && !NO_DEP_RE.test(d));
 };
 
 const parseTaskItem = (item, index) => {
@@ -223,7 +250,11 @@ const parseTaskItem = (item, index) => {
     const idCol = tableColumnIndex(item.headers, /^(?:id|#|编号|序号|单元|任务\s*id|task\s*id|step)$/i);
     const depCol = tableColumnIndex(item.headers, /(?:依赖|depends?(?:\s+on)?|deps?|前置)/i);
     const verifyCol = tableColumnIndex(item.headers, /(?:验证|验收|核验|测试|verify|verification|test|check)/i);
-    const contentCells = item.cells.filter((_, idx) => idx !== idCol && item.cells[idx]);
+    const metaCols = new Set([idCol, depCol, verifyCol].filter((i) => i >= 0));
+    const hasOtherCols = item.headers.some((_, idx) => !metaCols.has(idx));
+    const contentCells = hasOtherCols
+      ? item.cells.filter((_, idx) => !metaCols.has(idx) && item.cells[idx])
+      : item.cells.filter((_, idx) => idx !== depCol && idx !== verifyCol && item.cells[idx]);
     const isEmpty = !contentCells.length;
     const rawId = idCol >= 0 && item.cells[idCol] ? item.cells[idCol] : '';
     const firstNonEmpty = item.cells.find((c) => c) || '';

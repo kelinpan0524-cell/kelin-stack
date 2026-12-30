@@ -636,3 +636,127 @@ test('check-plan accepts English headings, bullet lists, numbered lists, and mar
   assert.equal(advRes.status, 0, advRes.stdout + advRes.stderr);
   assert.equal(JSON.parse(advRes.stdout).phase, 'build');
 });
+
+test('check-plan preserves nested parent tasks, rejects relative source paths, TBD deps, empty table tasks, and approach-heading false match', async () => {
+  const { validatePlanMarkdown } = await import(pathToFileURL(checkPlan).href);
+
+  // P1-1a: Parent checkbox task with unknown dependency is never dropped when nested checkboxes exist
+  const nestedParentUnknownDep = validPlan.replace(
+    '- [ ] 单元 1：流式写入 / 依赖：无 / 验证：`node test/stream.test.mjs`\n- [ ] 单元 2：接导出入口 / 依赖：单元 1 / 验证：`node test/export.test.mjs`',
+    [
+      '- [ ] 单元 1：流式写入 / 依赖：单元 99 / 验证：`node test/stream.test.mjs`',
+      '  - [ ] 子项：实现分块 / 验证：`node test/stream.test.mjs`',
+    ].join('\n'),
+  );
+  const npUnkRes = validatePlanMarkdown(nestedParentUnknownDep, 'standard');
+  assert.equal(npUnkRes.ok, false);
+  assert.equal(npUnkRes.taskItems, 2);
+  assert.ok(npUnkRes.problems.some((p) => p.includes('unknown dependency 单元99')));
+
+  // P1-1b: Nested checkbox/ID task cycle across parent and child is detected
+  const nestedCycle = validPlan.replace(
+    '- [ ] 单元 1：流式写入 / 依赖：无 / 验证：`node test/stream.test.mjs`\n- [ ] 单元 2：接导出入口 / 依赖：单元 1 / 验证：`node test/export.test.mjs`',
+    [
+      '- [ ] T1: Parent / depends: T3 / verify: `npm test`',
+      '  - [ ] T2: Child / depends: T1 / verify: `npm test`',
+      '- [ ] T3: Sibling / depends: T2 / verify: `npm test`',
+    ].join('\n'),
+  );
+  const ncRes = validatePlanMarkdown(nestedCycle, 'standard');
+  assert.equal(ncRes.ok, false);
+  assert.equal(ncRes.taskItems, 3);
+  assert.ok(ncRes.problems.some((p) => p.includes('dependency cycle')));
+
+  // P1-1c: Parent task with metadata sub-bullets + nested child task preserves both tasks
+  const mixedParentChild = validPlan.replace(
+    '- [ ] 单元 1：流式写入 / 依赖：无 / 验证：`node test/stream.test.mjs`\n- [ ] 单元 2：接导出入口 / 依赖：单元 1 / 验证：`node test/export.test.mjs`',
+    [
+      '- T1: Build streaming core',
+      '  - depends: none',
+      '  - verify: `node test/stream.test.mjs`',
+      '  - T2: Wire export entry',
+      '    - depends: T1',
+      '    - verify: `node test/export.test.mjs`',
+    ].join('\n'),
+  );
+  const mixedRes = validatePlanMarkdown(mixedParentChild, 'standard');
+  assert.equal(mixedRes.ok, true, JSON.stringify(mixedRes.problems));
+  assert.equal(mixedRes.taskItems, 2);
+
+  // P1-1d: Colon-less group header with ID child tasks does not merge sibling tasks
+  const colonlessGroup = validPlan.replace(
+    '- [ ] 单元 1：流式写入 / 依赖：无 / 验证：`node test/stream.test.mjs`\n- [ ] 单元 2：接导出入口 / 依赖：单元 1 / 验证：`node test/export.test.mjs`',
+    [
+      '- Phase 1',
+      '  - T1: Build writer / verify: `node test/stream.test.mjs`',
+      '  - T2: Wire handler / depends: T1 / verify: `node test/export.test.mjs`',
+    ].join('\n'),
+  );
+  const cgRes = validatePlanMarkdown(colonlessGroup, 'standard');
+  assert.equal(cgRes.ok, true, JSON.stringify(cgRes.problems));
+  assert.equal(cgRes.taskItems, 2);
+  const cgBadDep = colonlessGroup.replace('depends: T1', 'depends: T99');
+  assert.ok(validatePlanMarkdown(cgBadDep, 'standard').problems.some((p) => p.includes('unknown dependency t99')));
+
+  // P1-2: Bare relative source/doc paths are rejected as verification commands, while shell scripts and executables with args pass
+  for (const relPath of ['./src/export.mjs', './src/utils', './README.md', './src/export.mjs --dry-run']) {
+    const bareRel = validPlan.replace(
+      '单元 2：接导出入口 / 依赖：单元 1 / 验证：`node test/export.test.mjs`',
+      `单元 2：修改 \`${relPath}\` 接导出入口 / 依赖：单元 1`,
+    );
+    const relRes = validatePlanMarkdown(bareRel, 'standard');
+    assert.equal(relRes.ok, false, `should reject bare relative path ${relPath}`);
+    assert.ok(relRes.problems.some((p) => p.includes('task 2 has no verification method')));
+  }
+  for (const realCmd of ['./scripts/smoke.sh', './scripts/smoke.sh --host hermes', './gradlew test', './bin/verify --all']) {
+    const validRel = validPlan.replace(
+      '验证：`node test/export.test.mjs`',
+      `\`${realCmd}\``,
+    );
+    const validRelRes = validatePlanMarkdown(validRel, 'standard');
+    assert.equal(validRelRes.ok, true, `should accept executable command ${realCmd}: ${JSON.stringify(validRelRes.problems)}`);
+  }
+
+  // P2-3: Unresolved dependency placeholder tokens are rejected, while placeholder verify cells stay rejected
+  for (const token of ['TBD', 'TODO', '?']) {
+    const badDep = validPlan.replace('依赖：单元 1', `依赖：${token}`);
+    const badDepRes = validatePlanMarkdown(badDep, 'standard');
+    assert.equal(badDepRes.ok, false, `should reject dep ${token}`);
+    assert.ok(badDepRes.problems.some((p) => p.includes('unknown dependency')));
+  }
+  const tableBase = [
+    '# 目标', '加速导出',
+    '# 验收标准', '- [ ] `npm test` 退出 0',
+    '# 方案与取舍', '流式写入',
+    '# 本期不做', '- 断点续传',
+    '# 任务拆解',
+    '| ID | Step | Depends | Verify |',
+    '| --- | --- | --- | --- |',
+    '| T1 | Build writer | none | `npm test` |',
+    '# 风险与回滚', 'revert commit',
+  ].join('\n');
+  assert.equal(validatePlanMarkdown(tableBase.replace('| `npm test` |', '| TBD |'), 'standard').ok, false);
+  assert.ok(validatePlanMarkdown(tableBase.replace('| none |', '| TBD |'), 'standard').problems.some((p) => p.includes('unknown dependency tbd')));
+
+  // P2-4: Empty description cell in table task row is caught even when ID/Depends/Verify are populated
+  const emptyDescRow = tableBase.replace('| T1 | Build writer | none | `npm test` |', '| T1 |   | none | `npm test` |');
+  const emptyDescRes = validatePlanMarkdown(emptyDescRow, 'standard');
+  assert.equal(emptyDescRes.ok, false);
+  assert.ok(emptyDescRes.problems.some((p) => p.includes('task 1 is empty')));
+
+  // 3-column table without separate ID column still accepts populated Step column and rejects empty Step
+  const threeColTable = tableBase
+    .replace('| ID | Step | Depends | Verify |', '| Step | Depends | Verify |')
+    .replace('| --- | --- | --- | --- |', '| --- | --- | --- |')
+    .replace('| T1 | Build writer | none | `npm test` |', '| T1: Build writer | none | `npm test` |');
+  assert.equal(validatePlanMarkdown(threeColTable, 'standard').ok, true);
+  assert.equal(validatePlanMarkdown(threeColTable.replace('| T1: Build writer |', '|   |'), 'standard').ok, false);
+
+  // P2-5: Chinese heading # 实施方案与取舍 matches approach, not tasks
+  const approachImplPlan = validPlan.replace('# 方案与取舍', '# 实施方案与取舍');
+  assert.equal(validatePlanMarkdown(approachImplPlan, 'standard').ok, true);
+  const noTasksOnlyImplApproach = approachImplPlan.replace(/# 任务拆解[\s\S]*?(?=# 风险与回滚)/, '');
+  const noTasksRes = validatePlanMarkdown(noTasksOnlyImplApproach, 'standard');
+  assert.equal(noTasksRes.ok, false);
+  assert.ok(noTasksRes.problems.some((p) => p.includes('missing section: 任务拆解')));
+});
