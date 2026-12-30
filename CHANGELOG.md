@@ -1,5 +1,12 @@
 # Changelog
 
+# 0.35.1（2026-12-31）
+
+在 `kelin-review` 结构化裁决契约中补齐显式阻塞项计数（零自然语言正则猜测、完全兼容旧报告，保持 **31 技能 = 4 核心入口 + 27 静音专职**）：
+
+- **结构化 `open_p0` / `open_p1` 计数与矛盾守门（`skills/kelin-review/scripts/review-check.mjs`）**：扩展 `parseFrontmatter` 解析大小写不敏感的成对裸非负整数 `open_p0` / `open_p1`（拒绝负数、小数、引号字符串、空值、单词、重复键与缺半对，统一 fail-closed 为 `frontmatter-invalid-counts`；`verdict: clean` 配非零计数拒签为 `frontmatter-verdict-count-mismatch`）；当 `open_p0: 0` 且 `open_p1: 0` 时跳过自由正文散文扫描，避免复盘提及上轮已修 P0/P1 误报，同时在剥离代码块与 HTML 注释后的正文中继续强卡显式非零计数（`P0/P1: N`）与未清零的 `## P0`/`## P1` 章节；CLI JSON 与 `.kelin/review.json` 增补 `countSource` 与 `openCounts` 字段，未声明计数时 100% 沿用旧正文扫描逻辑，`kelin-mode advance` 经由 `evaluateReviewReport` 与 `hasUnresolvedHighSeverity` 自动同步生效。
+- **文档、单测与版本同步**：更新 `skills/kelin-review/SKILL.md` 输出示例与计数契约说明；在 `skills/kelin-review/tests/review-check.test.mjs` 与 `tests/mode.test.mjs` 补齐正反向及端到端 `mode advance` 回归测试；统一 6 处宿主清单（共 7 个版本字段）至 `0.35.1` 并重跑文档生成与全量门禁。
+
 # 0.35.0（2026-12-30）
 
 聚焦降摩擦与核心提示词瘦身（零降级安全/门禁，保持 **31 技能 = 4 核心入口 + 27 静音专职**）：
