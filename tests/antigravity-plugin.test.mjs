@@ -63,6 +63,7 @@ test('install.sh installs clean Antigravity plugin, guards unsafe targets, handl
     assert.equal(existsSync(path.join(pluginDir, 'skills', 'kelin-mode', 'roles', 'worker.md')), true);
     assert.equal(existsSync(path.join(pluginDir, 'skills', 'kelin-mode', 'roles', 'reviewer.md')), true);
     assert.equal(existsSync(path.join(pluginDir, 'skills', 'kelin-mode', 'roles', 'verifier.md')), true);
+    assert.equal(existsSync(path.join(pluginDir, 'skills', 'kelin-review', 'schemas', 'review-gate.schema.json')), true);
     assert.equal(existsSync(path.join(pluginDir, 'agents')), false);
     assert.equal(existsSync(path.join(pluginDir, 'skills', 'kelin-delegate', 'tests')), false);
     assert.equal(existsSync(path.join(pluginDir, 'dev')), false);
@@ -217,6 +218,7 @@ test('install.sh installs clean Antigravity plugin, guards unsafe targets, handl
     const revSkillsDir = path.join(revProj, '.agents', 'skills');
     assert.equal(existsSync(path.join(revSkillsDir, 'kelin-mode', 'roles', 'reviewer.md')), true);
     assert.equal(existsSync(path.join(revSkillsDir, 'kelin-mode', 'roles', 'verifier.md')), true);
+    assert.equal(existsSync(path.join(revSkillsDir, 'kelin-review', 'schemas', 'review-gate.schema.json')), true);
 
     const delProj = path.join(fakeHome, 'delegate-subset-proj');
     await mkdir(delProj, { recursive: true });

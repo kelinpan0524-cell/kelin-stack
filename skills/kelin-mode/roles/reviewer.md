@@ -38,7 +38,7 @@ P0: 0 / P1: 1 / P2: 2 / P3: 1 —— 建议：修完 P1 再交付
 FINDINGS
 ```
 
-保存到 `.kelin/review.md` 的报告可在顶部声明 `verdict: clean | findings`，也可保留独立末行。委托代码审查必须保留独立末行，无发现写 `CLEAN`，有发现写 `FINDINGS`。
+保存到 `.kelin/review-gate.json` 的结构化审查门禁遵循 [review-gate.schema.json](../../kelin-review/schemas/review-gate.schema.json)（Codex 可直接配 `--output-schema`），并用 `review-check.mjs --write --render` 自动渲染 `.kelin/review.md`；未建 JSON 门禁时兼容旧 `.kelin/review.md`（顶部 `verdict:` 或独立末行）。纯文本委托代码审查必须保留独立末行，无发现写 `CLEAN`，有发现写 `FINDINGS`。
 
 计划和代码审查都只拦有真实触发条件、实际严重后果和可核验证据的 P0/P1。只有 P2/P3 就明确放行，不要求返工或再审。第二轮起只查未关闭的阻塞项、修复和直接回归。
 

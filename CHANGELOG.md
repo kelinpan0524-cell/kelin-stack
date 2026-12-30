@@ -1,5 +1,13 @@
 # Changelog
 
+# 0.36.0（2026-12-31）
+
+将 `kelin-review` 交付审查门禁升级为**双层纯 JSON 架构**（机器门禁 `.kelin/review-gate.json` + 自动渲染人类报告 `.kelin/review.md`，零 Markdown 正则扫描、完整兼容旧 `.kelin/review.md`，保持 **31 技能 = 4 核心入口 + 27 静音专职**）：
+
+- **严格 JSON Schema 与纯 JSON 审查门禁（`skills/kelin-review/schemas/review-gate.schema.json`、`scripts/review-gate.mjs`）**：新增 Draft-07 严格 Schema（全对象 `additionalProperties: false` 且全属性进 `required`，直接兼容 `codex exec --output-schema`）；新增零正则校验器 `validateReviewGate(spec)`（强制校验 `verdict`、`reviewers` 全通过且无重名、`findings` 严重度/正整数行号/唯一 ID、已关闭项必填 `resolution` 闭环依据、`verdict: clean` 不得含 `open` 发现、开放 P0/P1 阻断）与确定性双层渲染器 `renderReviewMarkdown(spec)`。
+- **模块化拆分与三方哈希绑定（`scripts/review-legacy.mjs`、`scripts/review-check.mjs`）**：将旧 `.kelin/review.md` 解析隔离至 `review-legacy.mjs`（移除 `0.35.1` 的 YAML `open_p0`/`open_p1` 过渡补丁，保留 `0.35.0` 及以前全部兼容行为与 ESM 复导面）；`review-check.mjs` 新增 `--gate FILE` 与 `--render` 参数，优先发现 `.kelin/review-gate.json`，原子安全渲染 `.kelin/review.md`（拒绝软链与仓外逃逸），在 `.kelin/review.json` 同时绑定 `gateHash`、`reportHash` 与工作树指纹（改动任一层即判 `STALE`）。
+- **状态机、打包校验与全链路单测（`skills/kelin-mode/scripts/mode-state.mjs`、`dev/verify-stack/`）**：`mode-state.mjs` 将 `review-gate.json` 纳入 `RUN_ARTIFACTS`、`PHASE_TABLE.review` 与 `validateReviewGate`（支持新 JSON 门禁与旧 `review.md` 平滑兼容）；`installations.mjs` 与 `offline-check.mjs` 纳入 `skills/*/schemas/*.json` 校验，`catalog-tools.mjs` 补齐 `review-gate.mjs` 冒烟断言；新增 `skills/kelin-review/tests/review-gate.test.mjs` 并补齐 `review-check.test.mjs`、`mode.test.mjs` 与 `antigravity-plugin.test.mjs` 端到端回归，同步更新文档并统一 6 处清单（7 个版本字段）至 `0.36.0`。
+
 # 0.35.1（2026-12-31）
 
 在 `kelin-review` 结构化裁决契约中补齐显式阻塞项计数（零自然语言正则猜测、完全兼容旧报告，保持 **31 技能 = 4 核心入口 + 27 静音专职**）：

@@ -188,6 +188,19 @@ for (const name of rawEntries) {
   if (parsed.data.name !== name) fail(`${name}: frontmatter name is ${parsed.data.name || 'missing'}`);
   if (!parsed.data.description) fail(`${name}: missing description`);
   if (!parsed.body.trim()) fail(`${name}: empty body`);
+  const schemasDir = path.join(skillsDir, name, 'schemas');
+  if (existsSync(schemasDir)) {
+    for (const schemaFile of (await readdir(schemasDir)).filter((f) => f.endsWith('.json')).sort()) {
+      try {
+        const schemaObj = JSON.parse(await readFile(path.join(schemasDir, schemaFile), 'utf8'));
+        if (!schemaObj || typeof schemaObj !== 'object' || Array.isArray(schemaObj)) {
+          fail(`${name}/schemas/${schemaFile}: must be a JSON object`);
+        }
+      } catch (error) {
+        fail(`${name}/schemas/${schemaFile}: ${error.message}`);
+      }
+    }
+  }
 }
 
 const agentsDir = path.join(root, 'agents');

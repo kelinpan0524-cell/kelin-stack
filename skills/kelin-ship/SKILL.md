@@ -19,9 +19,9 @@ description: 按纪律交付：一任务一分支、提交前安检、PR 易审�
 
 ## 交付步骤
 
-1. **自审回执**：严车道须 `kelin-review` P0/P1=0，写回执并提交前复核（只认 `CURRENT`，`STALE`/`UNVERIFIED`/`MISSING` 无效；快车道免等跨模型阻断，已有 `.kelin/review.json` 仍强制 `CURRENT`）：
+1. **自审回执**：严车道须 `kelin-review`（`.kelin/review-gate.json`，兼容旧 `.kelin/review.md`）P0/P1=0，写回执并提交前复核（只认 `CURRENT`，`STALE`/`BLOCKED`/`UNVERIFIED`/`MISSING` 无效；快车道免等跨模型阻断，已有 `.kelin/review.json` 仍强制 `CURRENT`）：
    ```sh
-   node "$SKILL_DIR"/../kelin-review/scripts/review-check.mjs --write
+   node "$SKILL_DIR"/../kelin-review/scripts/review-check.mjs --write --render
    ```
 2. **验收与预检**：`kelin-verify` 命令与结果写进 PR；核 `git status --short`/`git diff --stat`，`git add <明确路径>`（禁 `-A`），暂存后跑预检（拦 main/master、表格数据、密钥、非 `CURRENT`；支持 `--require-review`/`--no-review`）：
    ```sh

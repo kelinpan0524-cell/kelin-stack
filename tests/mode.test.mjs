@@ -1630,11 +1630,12 @@ test('advance --to supports allowlisted gate-free transitions, records history, 
   assert.match(writerBlockedOut, /Background writer/);
 });
 
-test('mode advance review->refine enforces structured frontmatter open_p0/open_p1 counts end-to-end', async () => {
+test('mode advance (review -> refine -> ship) and preflight --strict-gates --require-review enforce .kelin/review-gate.json end-to-end', async () => {
   const reviewCheckScript = path.resolve(import.meta.dirname, '..', 'skills', 'kelin-review', 'scripts', 'review-check.mjs');
-  const root = await mkdtemp(path.join(tmpdir(), 'kelin-mode-fm-counts-'));
+  const preflightScript = path.resolve(import.meta.dirname, '..', 'skills', 'kelin-ship', 'scripts', 'preflight.mjs');
+  const root = await mkdtemp(path.join(tmpdir(), 'kelin-mode-review-gate-'));
   const gitIn = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
-  gitIn(['init', '-q', '-b', 'feat/review-counts']);
+  gitIn(['init', '-q', '-b', 'feat/review-gate-e2e']);
   gitIn(['config', 'user.email', 'm@example.invalid']);
   gitIn(['config', 'user.name', 'm']);
   await writeFile(path.join(root, '.gitignore'), '.kelin/*\n!.kelin/ci/\n');
@@ -1651,44 +1652,103 @@ test('mode advance review->refine enforces structured frontmatter open_p0/open_p
   assert.equal(run(['advance'], root).code, 0);
   assert.equal(JSON.parse(run(['status'], root).stdout).phase, 'review');
 
-  // Non-zero open_p1 blocks review->refine even when body has no P1 mentions
-  await artifact(root, 'review.md', '---\nverdict: findings\nopen_p0: 0\nopen_p1: 1\n---\n## 审查结论\nLooks clean.\n');
-  const openCountBlocked = run(['advance'], root);
-  assert.equal(openCountBlocked.code, 1);
-  assert.match(openCountBlocked.stdout, /unresolved P0\/P1/);
+  // Missing gate reports review-gate.json
+  const missingGate = run(['advance'], root);
+  assert.equal(missingGate.code, 1);
+  assert.match(missingGate.stdout, /review-gate\.json/);
 
-  // Malformed / half-pair counts block review->refine fail-closed
-  for (const badFm of ['open_p0: 0', 'open_p0: 0\nopen_p1: "0"', 'open_p0: -1\nopen_p1: 0']) {
-    await artifact(root, 'review.md', `---\nverdict: clean\n${badFm}\n---\n## 审查结论\n无问题\n`);
-    const badRes = run(['advance'], root);
-    assert.equal(badRes.code, 1, badFm);
-    assert.match(badRes.stdout, /unresolved P0\/P1/, badFm);
-  }
+  // Open P1 blocks review->refine
+  await artifact(root, 'review-gate.json', JSON.stringify({
+    verdict: 'findings',
+    intent: 'e2e review gate',
+    reviewers: [{ name: 'codex', status: 'findings', model: null }],
+    findings: [{ id: 'F1', severity: 'P1', file: 'a.mjs', line: 1, summary: 'crash on null', status: 'open', resolution: null }],
+    checked: ['tests'],
+    report: null,
+  }));
+  const p1Blocked = run(['advance'], root);
+  assert.equal(p1Blocked.code, 1);
+  assert.match(p1Blocked.stdout, /blocking-finding/);
 
-  // Contradictions (open ## P1 section, flat - P1 bullet, fullwidth P1：1) block review->refine
-  for (const body of [
-    '## P1\n1. `a.mjs:1` bug\n',
-    '# 审查结论\n- P1: a.mjs:1 缺少校验\n',
-    '## 审查结论\nP0：0 / P1：1\n',
-  ]) {
-    await artifact(root, 'review.md', `---\nverdict: clean\nopen_p0: 0\nopen_p1: 0\n---\n${body}`);
-    const contraRes = run(['advance'], root);
-    assert.equal(contraRes.code, 1, body);
-    assert.match(contraRes.stdout, /unresolved P0\/P1/, body);
-  }
+  // Closed P1 without resolution blocks fail-closed
+  await artifact(root, 'review-gate.json', JSON.stringify({
+    verdict: 'clean',
+    intent: 'e2e review gate',
+    reviewers: [{ name: 'codex', status: 'clean', model: null }],
+    findings: [{ id: 'F1', severity: 'P1', file: 'a.mjs', line: 1, summary: 'crash on null', status: 'fixed', resolution: null }],
+    checked: ['tests'],
+    report: null,
+  }));
+  const noResBlocked = run(['advance'], root);
+  assert.equal(noResBlocked.code, 1);
+  assert.match(noResBlocked.stdout, /missing-resolution/);
 
-  // Structured open_p0: 0 + open_p1: 0 allows narrative P1 recap without [已关闭] and advances review->refine
-  await artifact(
-    root,
-    'review.md',
-    '---\nverdict: clean\nopen_p0: 0\nopen_p1: 0\n---\n## 审查结论\n上轮 2 条 P1 已修复验证通过，无新增阻塞。\n',
-  );
-  const stampOut = execFileSync(process.execPath, [reviewCheckScript, '--root', root, '--write'], { cwd: root, encoding: 'utf8' });
+  // Valid findings gate (P1 fixed with resolution, P2 open) + --write --render -> advances review -> refine -> ship -> reflect -> done!
+  await artifact(root, 'review-gate.json', JSON.stringify({
+    verdict: 'findings',
+    intent: 'e2e review gate',
+    reviewers: [{ name: 'codex', status: 'findings', model: null }],
+    findings: [
+      { id: 'F1', severity: 'P1', file: 'a.mjs', line: 1, summary: 'crash on null', status: 'fixed', resolution: 'added null guard and unit test' },
+      { id: 'F2', severity: 'P2', file: 'a.mjs', line: 1, summary: 'minor naming nit', status: 'open', resolution: null },
+    ],
+    checked: ['unit tests', 'security'],
+    report: '.kelin/review.md',
+  }));
+  const stampOut = execFileSync(process.execPath, [reviewCheckScript, '--root', root, '--write', '--render'], { cwd: root, encoding: 'utf8' });
   const stampJson = JSON.parse(stampOut);
   assert.equal(stampJson.status, 'CURRENT');
-  assert.equal(stampJson.countSource, 'frontmatter');
-  assert.deepEqual(stampJson.openCounts, { p0: 0, p1: 0 });
-  const advanced = run(['advance'], root);
-  assert.equal(advanced.code, 0, advanced.stdout);
-  assert.equal(JSON.parse(advanced.stdout).phase, 'refine');
+  assert.equal(stampJson.sourceKind, 'json-gate');
+  assert.deepEqual(stampJson.openCounts, { p0: 0, p1: 0, p2: 1, p3: 0 });
+
+  // Editing rendered companion review.md blocks advance as stale
+  await artifact(root, 'review.md', '# Tampered prose\n');
+  const staleMd = run(['advance'], root);
+  assert.equal(staleMd.code, 1);
+  assert.match(staleMd.stdout, /companion report changed/);
+
+  // Re-render & re-stamp cleanly -> advance review -> refine -> ship -> preflight passes -> reflect -> done
+  execFileSync(process.execPath, [reviewCheckScript, '--root', root, '--write', '--render'], { cwd: root, encoding: 'utf8' });
+  assert.equal(JSON.parse(run(['advance'], root).stdout).phase, 'refine');
+  assert.equal(JSON.parse(run(['advance'], root).stdout).phase, 'ship');
+
+  const preflightOut = execFileSync(process.execPath, [preflightScript, '--root', root, '--strict-gates', '--require-review'], { cwd: root, encoding: 'utf8' });
+  const preflightJson = JSON.parse(preflightOut);
+  assert.equal(preflightJson.ok, true, preflightOut);
+  assert.equal(preflightJson.review.status, 'CURRENT');
+
+  assert.equal(JSON.parse(run(['advance'], root).stdout).phase, 'reflect');
+  assert.equal(JSON.parse(run(['advance'], root).stdout).phase, 'done');
+
+  // Next init archives review-gate.json into .kelin/history/
+  const nextInit = JSON.parse(run(['init', '--mode', 'light'], root).stdout);
+  assert.equal(existsSync(path.join(root, nextInit.archived, 'review-gate.json')), true);
+  assert.equal(existsSync(path.join(root, '.kelin', 'review-gate.json')), false);
+});
+
+test('mode advance in non-Git repo accepts pure JSON .kelin/review-gate.json with free-form review.md and blocks invalid JSON', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'kelin-mode-nogit-gate-'));
+  assert.equal(run(['init', '--mode', 'feature'], root).code, 0);
+  assert.equal(run(['advance', '--to', 'design'], root).code, 0);
+  await writeReviewedPlan(root, validStandardPlan);
+  assert.equal(run(['advance'], root).code, 0);
+  assert.equal(run(['advance'], root).code, 0);
+  await writeValidAcceptance(root);
+  assert.equal(run(['advance'], root).code, 0);
+
+  await artifact(root, 'review-gate.json', '{broken');
+  const badJson = run(['advance'], root);
+  assert.equal(badJson.code, 1);
+  assert.match(badJson.stdout, /invalid JSON/);
+
+  await artifact(root, 'review.md', '# Recap\n上轮 P1 全部修完，此处自由提及 P1 不再触发误报。\n');
+  await artifact(root, 'review-gate.json', JSON.stringify({
+    verdict: 'clean',
+    intent: 'non-git gate check',
+    reviewers: [{ name: 'subagent', status: 'ok', model: null }],
+    findings: [{ id: 'R1', severity: 'P1', summary: 'old issue', status: 'fixed', resolution: 'verified fixed' }],
+    checked: ['logic'],
+    report: '.kelin/review.md',
+  }));
+  assert.equal(JSON.parse(run(['advance'], root).stdout).phase, 'refine');
 });
