@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="#install">安装</a> · <a href="#first">第一次使用</a> · <a href="#agents">给 AI 的操作步骤</a> · <a href="#recover">找回任务</a> · <a href="#versions">检查版本</a> · <a href="./docs/skills.md">技能索引</a>
+  <a href="#architecture">架构一览</a> · <a href="#install">安装</a> · <a href="#first">第一次使用</a> · <a href="#scenarios">场景与技能速查</a> · <a href="#agents">给 AI 的操作步骤</a> · <a href="#recover">找回任务</a> · <a href="#versions">检查版本</a> · <a href="https://github.com/kelinpan0524-cell/kelin-stack/blob/main/docs/usage-guide.md">使用指南</a> · <a href="./docs/skills.md">技能索引</a>
 </p>
 
 # Kelin Stack
@@ -25,12 +25,51 @@
 | 等了很久，能重新开对话吗？ | agy 后台任务先返回编号。新会话用编号查询，确认旧任务停止后再续做。 |
 | 测试通过后代码又变了呢？ | 交付时核对代码、测试清单和结果。变更后重新验收。 |
 
+<a id="architecture"></a>
+## 架构与工作流一览
+
+所有支持的助手默认只常驻 **4 个核心入口**（`kelin-mode`、`kelin-verify`、`kelin-review`、`kelin-ship`），其余 **27 个专职技能**静音按需加载，不挤占开场上下文；门禁状态与指纹回执落盘在项目 `.kelin/`，个人阶段分工存在本机 `~/.kelin/delegate.json`。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/arch-overview-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/readme/arch-overview-light.svg">
+    <img src="./assets/readme/arch-overview-light.svg" width="100%" alt="Kelin Stack 五层运行架构">
+  </picture>
+</p>
+
+<details>
+<summary><strong>展开查看：每次对话怎么自动分流（9 条剧本与护栏）</strong></summary>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/dialog-routing-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/readme/dialog-routing-light.svg">
+    <img src="./assets/readme/dialog-routing-light.svg" width="100%" alt="每次对话自动分流图">
+  </picture>
+</p>
+
+</details>
+
+<details>
+<summary><strong>展开查看：完整工程轨道（feature / fix / legacy）10 阶段门禁闭环</strong></summary>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/ten-stage-loop-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/readme/ten-stage-loop-light.svg">
+    <img src="./assets/readme/ten-stage-loop-light.svg" width="100%" alt="完整工程轨道 10 阶段与门禁回退闭环">
+  </picture>
+</p>
+
+</details>
+
+> 想看完整图文讲解与 31 技能分场合清单，打开 [完整使用与场景指南](https://github.com/kelinpan0524-cell/kelin-stack/blob/main/docs/usage-guide.md)；克隆到本地后也可直接双击打开 [Archify 交互说明页（docs/index.html）](https://github.com/kelinpan0524-cell/kelin-stack/blob/main/docs/index.html) 体验可缩放原生图与源码悬停预览。
+
 <a id="install"></a>
 ## 安装到你使用的助手
 
 建议使用 **Node.js 22 或更新版本、Git、Python 3 和 Bash**。先装好要用的助手。只在需要委托时安装并登录对应的外部工具。
-
-所有支持的助手默认只常驻 4 个核心入口（`kelin-mode`、`kelin-verify`、`kelin-review`、`kelin-ship`），其余 27 个专职技能按需加载，避免 31 个技能挤占开场上下文。
 
 使用 ZCode 市场可直接展开下方的 ZCode 步骤。其他方式先在终端获取源码。已有仓库可直接进入它的目录。
 
@@ -77,7 +116,7 @@ hermes plugins enable kelin-stack
 hermes plugins doctor "${HERMES_HOME:-$HOME/.hermes}/plugins/kelin-stack" --ci
 ```
 
-新会话输入 `/kelin` 查看进度。Hermes 只把四个常用技能放进开场提示，其他技能按需读取。分配给 agy 的开发工作由 Hermes 自己处理。
+新会话输入 `/kelin` 查看进度。Hermes 只把四个常用技能放进开场提示，其他技能按需读取。支持按阶段配置把实现任务派给 agy（涉敏业务仓建议留在本机处理）。
 
 </details>
 
@@ -130,6 +169,32 @@ zcode plugins install kelin-stack@kelin-stack-market
 2. **“做这次修复。计划复审用独立 Codex，开发用当前助手，交付前再检查一次。”** 首次使用时可以一次确认分工，之后随时单独修改。
 
 每个人可以分别设置写计划、复审、开发、验收等环节。比如“只把 WorkBuddy 的交付审查改成 Codex，思考强度调高”。个人偏好保存在 `~/.kelin/delegate.json`，项目进度放在 `.kelin/`。[查看分工选项](./skills/kelin-delegate/SKILL.md) · [查看助手支持范围](./docs/support-matrix.md)
+
+<a id="scenarios"></a>
+## 每次对话用什么剧本和技能
+
+平时直接说你想做的事，不用记命令名；`kelin-mode` 会自动把任务送进对应的 9 条剧本，并按阶段加载需要的技能。
+
+| 你遇到什么场景 | 直接怎么说 | 自动进入 |
+| --- | --- | --- |
+| 首次接入新仓库 | “用 kelin mode setup 看看缺什么，先预览” | `setup`（确认后 `--apply`） |
+| 只看原理或排错 | “只读查一下报错链路，别改代码” | `investigate`（严禁改码建分支） |
+| 整仓质量与安全体检 | “做一次全仓只读审查” | `audit`（功能地图 + 分级报告） |
+| 改错字/样式单文件小修 | “改一行按钮文案，单文件小修” | `light`（4 阶段，扩围自动升档） |
+| 开发新功能或修 Bug | “给导出加权限校验 / 修复导出缺行” | `feature` / `fix`（10 阶段全门禁） |
+| 老仓改造或大重构 | “重构老订单模块，别弄坏旧功能” | `legacy`（先建基线与地图，按切片改） |
+| 试接口/续做/盯 PR | “先写个 10 行探针 / 接着上次继续 / 盯着这个 PR” | `prototype` / `resume` / `babysit` |
+
+**90% 的时候不用点名技能**；只有下面 6 类专门需求值得直接叫出对应名字：
+
+| 痛点场合 | 主动点名 | 帮你做什么 |
+| --- | --- | --- |
+| 需求模糊怕做偏 | `kelin-grill` | 只问不答，画设计树逐层问透再开工 |
+| 技术选型或竞品横评 | `kelin-deepsearch` | 分轨核验一手信源，汇总带引用结论 |
+| 疑难排错想双模型会诊 | `kelin-delegate` | 派发跨 CLI 只读会诊或查询后台 `agy` 任务 |
+| 报性能数字或压测调优 | `kelin-benchmark` | 至少交替跑 5 轮报中位数，带迭代上限 |
+| 业务仓频繁跑端到端验证 | `kelin-verify-app` | 生成当前仓库专属的 `verify-*` 验证技能 |
+| 本地分支乱或隔天接手 | `kelin-branches` / `kelin-recall` | 分支清理看板（只报不删）与现场重建 |
 
 <a id="agents"></a>
 ## 给 AI 的操作步骤
@@ -190,7 +255,7 @@ node dev/verify-stack/scripts/installations.mjs
 
 ## 深入了解
 
-[全部技能](./docs/skills.md) · [项目规则](https://github.com/kelinpan0524-cell/kelin-stack/blob/main/AGENTS.md) · [版本记录](https://github.com/kelinpan0524-cell/kelin-stack/blob/main/CHANGELOG.md)
+[使用与场景指南](https://github.com/kelinpan0524-cell/kelin-stack/blob/main/docs/usage-guide.md) · [Archify 交互说明页](https://github.com/kelinpan0524-cell/kelin-stack/blob/main/docs/index.html) · [全部技能](./docs/skills.md) · [项目规则](https://github.com/kelinpan0524-cell/kelin-stack/blob/main/AGENTS.md) · [版本记录](https://github.com/kelinpan0524-cell/kelin-stack/blob/main/CHANGELOG.md)
 
 <details>
 <summary>按工作阶段查找技能</summary>
