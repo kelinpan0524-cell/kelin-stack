@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { intent } from './mode-route-intent.mjs';
 import {
   hasCrossModuleHint,
   hasSubstantiveRisk,
@@ -50,20 +51,7 @@ export function routeTask(task, projectRoot = process.cwd(), host = '') {
   const needsSetup = !hasWorkflow;
   const verifySkills = findVerifySkillsInRoot(root);
 
-  const explicitReadOnly = /(只读|只看|只分析不改|只查不改|仅分析|仅查看|只调研|(?:先)?(?:别|不要|不|勿)(?:改|修改|动|写)(?:任何)?(?:代码|文件)|(?:先)?(?:别|不要|不)(?:改|修改)(?=$|[，,。.！!？?；;]))/i.test(text)
-    || /(\bread[- ]?only\b|\b(?:do\s+not|don'?t|without)\s+(?:edit|editing|modify|modifying|change|changing|write|writing)(?:\s+(?:any\s+)?(?:code|files?)\b|(?=$|[.,;!?]))|\bno\s+(?:code\s+)?(?:edits?|changes?|modifications?)\b)/i.test(text);
-  const cleanedForWrite = text
-    .replace(/(?:先)?(?:别|不要|不|勿)(?:改|修改|动|写|修|修复|提交|建分支)(?:任何)?(?:代码|文件)?/g, '')
-    .replace(/(?:怎么|如何|为啥|为什么)(?:实现|修复|修改|改造|重构|迁移)(?:的)?/g, '')
-    .replace(/\b(?:do\s+not|don'?t|without|no)\s+(?:edit|editing|modify|modifying|change|changing|write|writing|fix|fixing)(?:\s+(?:any\s+)?(?:code|files?))?/gi, '');
-  const hasWriteIntent = /(?:修复|修好|修掉|修改|改一下|改好|帮我改|新增|实现|改造|重构|迁移|加上|写一个|做个|补上|删除|升级|\b(?:implement|build|add|fix|edit|write|refactor|migrate|update|create|change|modify|patch|delete)\b)/i.test(cleanedForWrite);
-  const isExplicitSetup = /(kelin[- ]?mode\s+setup|接入\s*kelin|配置\s*kelin|一键接入|环境检查|新手引导)/i.test(text);
-  const isGenericSetup = /(\bsetup\b|初始化)/i.test(text);
-  const isAudit = /(只审不改|全仓审查|体检报告|\baudit\b|接手体检|哪里最容易出事)/i.test(text)
-    || /(?:read[- ]?only\s+(?:code\s+)?review|(?:code\s+)?review\s+only|(?:only|just)\s+(?:do\s+a\s+)?(?:code\s+)?review|\b(?:review|inspect|check)\b.*\b(?:without|no)\s+(?:editing|changing|modifying|writing)\s+(?:code|files))/i.test(text)
-    || (/^\s*(?:please\s+)?(?:review|inspect)\b/i.test(text) && !hasWriteIntent);
-  const isExplicitDeepSearch = /(深度调研|多角度调研|全网调研|全面调研|竞品调研|行业调研|\bdeep[- ]?search\b|\bdeep[- ]?research\b)/i.test(text);
-  const isInvestigateCue = isExplicitDeepSearch || /(调研|查一下|查清楚|排查一下|讲讲原理|怎么工作的|怎么跑的|怎么实现的|怎么判定的|为什么这样设计|为啥这么写|为什么这么写|梳理一下|解释一下|对比一下方案|\binvestigat(?:e|ion)\b|\bhow\s+does\b|\bwhy\s+(?:is|was|does|did)\b|\bexplain\b|\btrace\s+(?:how|why|the)\b)/i.test(text);
+  const { explicitReadOnly, hasWriteIntent, isExplicitSetup, isAudit, isExplicitDeepSearch, isInvestigateCue, isPureQuestion } = intent(text);
   const isBabysit = /(盯\s*pr|盯着.*pr|看下\s*pr|守\s*pr|pr\s*评论|修\s*ci|ci\s*挂了|ci\s*红了|分支清理|清理分支|工作树清理|哪些分支能删|\bbabysit\b|\bwatch\s+pr\b|\bworktree\s+cleanup\b)/i.test(text);
   const isPrototype = !/(?:产品原型|原型图|按原型|照着?原型|demo\s*环境)/i.test(text)
     && /(?:(?:做个?|写个?|搭个?|出个?|先做|快速|最小|抛弃式)\s*原型|原型验证|(?:做个?|写个?|搭个?)\s*demo\b|\bdemo\s*(?:验证|样板|页面)|\bprototype\b|\bpoc\b|最小探针|真探针|先试一下|验证方案可行性|草稿样板|抛弃式)/i.test(text);
@@ -87,6 +75,10 @@ export function routeTask(task, projectRoot = process.cwd(), host = '') {
     mode = 'investigate';
     playbook = 'investigate';
     reason = '明确要求只读，走只读调研剧本，输出带文件证据的结论且不改代码不建分支';
+  } else if (isPureQuestion && !hasWriteIntent) {
+    mode = 'investigate';
+    playbook = 'investigate';
+    reason = '纯问题询问且未明确要求改动，先走只读调研（不改代码也不建分支）';
   } else if (isBabysit) {
     mode = 'babysit';
     playbook = 'babysit';
@@ -99,10 +91,10 @@ export function routeTask(task, projectRoot = process.cwd(), host = '') {
     mode = 'investigate';
     playbook = 'investigate';
     reason = '只读调研与原理查证，输出带文件证据的解释或对比，不改代码也不建分支';
-  } else if (isGenericSetup) {
-    mode = 'setup';
-    playbook = 'setup';
-    reason = '需要初始化或检查项目的 kelin-stack 接入环境';
+  } else if (/只读|\bread[- ]?only\b/i.test(text) && !hasWriteIntent) {
+    mode = 'investigate';
+    playbook = 'investigate';
+    reason = '含只读约束且未明确要求改动，先走只读调研（如需动手实施请明确说明）';
   } else if (isPause) {
     mode = resume ? resume.mode : 'resume';
     playbook = 'pause';

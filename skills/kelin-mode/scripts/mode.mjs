@@ -44,7 +44,10 @@ function main(argv = process.argv.slice(2)) {
   }
 
   if (command === 'init') {
-    let mode = explicitMode || (taskArg ? (MODES.includes(routeTask(taskArg, root).mode) ? routeTask(taskArg, root).mode : 'feature') : 'feature');
+    if (argv.includes('--mode') && !explicitMode) fail('Missing --mode value', 2);
+    const decision = !explicitMode && taskArg ? routeTask(taskArg, root, host) : null;
+    if (decision?.mode === 'setup') emit({ ...decision, initialized: false });
+    const mode = explicitMode || decision?.mode || 'feature';
     if (!MODES.includes(mode)) fail(`--mode must be one of ${MODES.join(', ')}`, 2);
     if (mode === 'light' && (argv.includes('--cross-module') || hasSubstantiveRisk(taskArg))) {
       fail('light mode only allows single-file low-risk edits; use --mode feature for cross-module or high-risk changes', 2);
