@@ -58,7 +58,9 @@ test('first use asks once, preserves old roles, edits one stage live and resets 
   assert.equal(resetPlan.reasoning_effort, 'high');
   config(['set', 'build', '--runner', 'antigravity']);
   env.HERMES_PLUGIN_ROOT = root;
-  assert.equal(config(['show']).stages.build.runner, 'host');
+  assert.equal(config(['show']).stages.build.runner, 'antigravity');
+  assert.equal(config(['set', 'build', '--host', 'hermes', '--runner', 'antigravity']).stages.build.runner, 'antigravity');
+  assert.equal(config(['reset', 'build', '--host', 'hermes']).stages.build.runner, 'antigravity');
   assert.deepEqual(JSON.parse(readFileSync(file)).roles, roles);
   assert.equal(JSON.parse(readFileSync(file)).custom, 1);
 });
@@ -92,15 +94,19 @@ test('dispatch actually uses stage model, effort and limits without persisting o
   assert.equal(run(['--stage', 'build', '--timeout', '25', '--dry-run']).timeout_sec, 25);
 });
 
-test('Hermes does not dispatch development to agy, and read-only stages cannot escalate', (t) => {
+test('Hermes can dispatch development to agy, and read-only stages cannot escalate', (t) => {
   const { root, env, run, config, stub, call } = fixture(t);
   const marker = path.join(root, 'ran');
-  stub('agy', "require('node:fs').writeFileSync('ran', 'yes')");
-  assert.equal(run(['--host', 'hermes', '--runner', 'antigravity', '--role', 'implement'], 13).status, 'USE_HOST');
+  stub('agy', "require('node:fs').writeFileSync('ran', 'yes'); console.log(JSON.stringify({response:'ok'}))");
+  assert.equal(run(['--host', 'hermes', '--runner', 'antigravity', '--role', 'implement']).response, 'ok');
+  assert.equal(existsSync(marker), true);
+  rmSync(marker);
   config(['set', 'build', '--runner', 'antigravity']);
   env.HERMES_PLUGIN_ROOT = root;
-  assert.equal(run(['--stage', 'build'], 13).status, 'USE_HOST');
-  assert.equal(run(['--stage', 'refine', '--runner', 'antigravity'], 13).status, 'USE_HOST');
+  assert.equal(run(['--stage', 'build']).response, 'ok');
+  assert.equal(run(['--stage', 'refine', '--runner', 'antigravity']).response, 'ok');
+  assert.equal(run(['--stage', 'build', '--runner', 'host'], 13).status, 'USE_HOST');
+  rmSync(marker);
   run(['--stage', 'plan-review', '--role', 'implement', '--runner', 'antigravity'], 1);
   run(['--stage', 'typo', '--runner', 'antigravity'], 1);
   config(['set', 'review', '--runner', 'zcode'], 1);

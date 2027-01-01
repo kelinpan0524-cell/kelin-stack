@@ -98,8 +98,8 @@ function update(previous, patch) {
 export function resolveStage(cfg, stage, host = currentHost(), overrides = {}) {
   const opts = update(settings(cfg, stage, host), overrides);
   const role = stageRoles[stage];
-  const runner = host === 'hermes' && role === 'implement' && opts.runner === 'antigravity' ? 'host' : opts.runner;
-  if (runner === opts.runner) validateOptions(runner, role, opts);
+  const runner = opts.runner;
+  validateOptions(runner, role, opts);
   const result = { stage, role, runner };
   if (runner !== 'host') {
     result.timeout_sec = opts.timeout_sec ?? defaultTimeout(runner, role);
@@ -150,7 +150,6 @@ function main() {
   if (action === 'set') {
     const chosen = update(settings(cfg, stage, scope), patch);
     validateOptions(chosen.runner, stageRoles[stage], chosen);
-    if (scope === 'hermes' && stageRoles[stage] === 'implement' && chosen.runner === 'antigravity') throw new Error('Hermes handles development without agy');
     (target.stages ??= {})[stage] = chosen;
   } else if (action === 'reset') {
     if (target.stages) delete target.stages[stage];
