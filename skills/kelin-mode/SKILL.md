@@ -28,7 +28,7 @@ node "$SKILL_DIR"/scripts/mode.mjs status --root .
 node "$SKILL_DIR"/scripts/mode.mjs advance --root .
 ```
 
-- `setup` 默认只读预览，确认后 `--apply`；`route` 自动分流 9 条剧本（`light`/`feature`/`fix`/`legacy`/`audit` + `investigate`/`prototype`/`resume`/`babysit`）并返回 `readOnly`/是否先 `kelin-grill`/配套技能；`init`/`status`/`advance` 带出 `activeSkills` 与门禁。
+- `setup` 默认只读预览，确认后 `--apply`；`route` 负责硬护栏（只读/`audit`/`setup`）与常见 9 条剧本分流（`light`/`feature`/`fix`/`legacy`/`audit` + `investigate`/`prototype`/`resume`/`babysit`），遇到易歧义的多子句复合需求请直接传 `init --mode <模式>` 显式定轨；`init --task` 遇 `setup` 仅返回预览（`initialized: false`）不落盘。
 - 别用于纯概念问答、直接动生产数据或未确认对外发布。
 
 ## 只读护栏与风险升档
