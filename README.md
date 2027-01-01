@@ -28,7 +28,7 @@
 <a id="architecture"></a>
 ## 架构与工作流一览
 
-所有支持的助手默认只常驻 **4 个核心入口**（`kelin-mode`、`kelin-verify`、`kelin-review`、`kelin-ship`），其余 **27 个专职技能**静音按需加载，不挤占开场上下文；门禁状态与指纹回执落盘在项目 `.kelin/`，个人阶段分工存在本机 `~/.kelin/delegate.json`。
+所有支持的助手默认只常驻 **4 个核心入口**（`kelin-mode`、`kelin-verify`、`kelin-review`、`kelin-ship`），其余 **32 个专职技能**静音按需加载，不挤占开场上下文；门禁状态与指纹回执落盘在项目 `.kelin/`，个人阶段分工存在本机 `~/.kelin/delegate.json`。
 
 <p align="center">
   <picture>
@@ -64,7 +64,7 @@
 
 </details>
 
-> 想看完整图文讲解与 31 技能分场合清单，打开 [完整使用与场景指南](https://github.com/kelinpan0524-cell/kelin-stack/blob/main/docs/usage-guide.md)；克隆到本地后也可直接双击打开 [Archify 交互说明页（docs/index.html）](https://github.com/kelinpan0524-cell/kelin-stack/blob/main/docs/index.html) 体验可缩放原生图与源码悬停预览。
+> 想看完整图文讲解与 36 技能分场合清单，打开 [完整使用与场景指南](https://github.com/kelinpan0524-cell/kelin-stack/blob/main/docs/usage-guide.md)；克隆到本地后也可直接双击打开 [Archify 交互说明页（docs/index.html）](https://github.com/kelinpan0524-cell/kelin-stack/blob/main/docs/index.html) 体验可缩放原生图与源码悬停预览。
 
 <a id="install"></a>
 ## 安装到你使用的助手
@@ -177,21 +177,25 @@ zcode plugins install kelin-stack@kelin-stack-market
 
 | 你遇到什么场景 | 直接怎么说 | 自动进入 |
 | --- | --- | --- |
-| 首次接入新仓库 | “用 kelin mode setup 看看缺什么，先预览” | `setup`（确认后 `--apply`） |
+| 首次接入新仓库 | “kelin mode setup，先预览” | `setup`（确认后 `--apply`） |
 | 只看原理或排错 | “只读查一下报错链路，别改代码” | `investigate`（严禁改码建分支） |
-| 整仓质量与安全体检 | “做一次全仓只读审查” | `audit`（功能地图 + 分级报告） |
+| 整仓质量与安全体检 | “全仓审查，只读” | `audit`（功能地图 + 分级报告） |
 | 改错字/样式单文件小修 | “改一行按钮文案，单文件小修” | `light`（4 阶段，扩围自动升档） |
 | 开发新功能或修 Bug | “给导出加权限校验 / 修复导出缺行” | `feature` / `fix`（10 阶段全门禁） |
 | 老仓改造或大重构 | “重构老订单模块，别弄坏旧功能” | `legacy`（先建基线与地图，按切片改） |
-| 试接口/续做/盯 PR | “先写个 10 行探针 / 接着上次继续 / 盯着这个 PR” | `prototype` / `resume` / `babysit` |
+| 试接口/续做/盯 PR | “先写个 10 行最小探针 / 接着上次继续 / 盯着这个 PR” | `prototype` / `resume` / `babysit` |
 
-**90% 的时候不用点名技能**；只有下面 6 类专门需求值得直接叫出对应名字：
+**90% 的时候不用点名技能**；只有下面几类专门需求值得直接叫出对应名字：
 
 | 痛点场合 | 主动点名 | 帮你做什么 |
 | --- | --- | --- |
-| 需求模糊怕做偏 | `kelin-grill` | 只问不答，画设计树逐层问透再开工 |
+| 需求模糊怕做偏 / 外行话说不清 | `kelin-grill` / `kelin-reframe` | 逐层问透设计树，或用专业术语重构问题并拔深视角 |
+| 许愿式 100 倍优化评审 | `kelin-100x` | 第一性原理只读找端到端极限，出依据、收益与 1–2 天最小验证 |
+| 复杂算法或高代价架构分叉 | `kelin-arena` | 隔离工作树并行赛马、跨模型盲评与手工嫁接亮点 |
 | 技术选型或竞品横评 | `kelin-deepsearch` | 分轨核验一手信源，汇总带引用结论 |
 | 疑难排错想双模型会诊 | `kelin-delegate` | 派发跨 CLI 只读会诊或查询后台 `agy` 任务 |
+| 读懂陌生模块或大型改动 | `kelin-teach` | 只读渐进叠加式讲解机制、历史取舍与递进图示 |
+| CI、钩子或规则越来越重 | `kelin-complexity` | 切斯特顿栅栏只读瘦身审计，给四分类裁决与回滚配方 |
 | 报性能数字或压测调优 | `kelin-benchmark` | 至少交替跑 5 轮报中位数，带迭代上限 |
 | 业务仓频繁跑端到端验证 | `kelin-verify-app` | 生成当前仓库专属的 `verify-*` 验证技能 |
 | 本地分支乱或隔天接手 | `kelin-branches` / `kelin-recall` | 分支清理看板（只报不删）与现场重建 |
@@ -262,10 +266,10 @@ node dev/verify-stack/scripts/installations.mjs
 
 | 阶段 | 命令列表 | 各自负责什么 |
 | --- | --- | --- |
-| **想清楚（9）** | `kelin-mode`、`kelin-product`、`kelin-grill`、`kelin-plan`、`kelin-deepsearch`、`kelin-map`、`kelin-legacy`、`kelin-multirepo`、`kelin-ci` | 自动编排与九条剧本路由、PRD 底线、用设计树逐层拷问需求（`grill`）、目标验收与影响面计划门禁、分轨多角度深度调研、路径到功能映射、老仓切片改造与多仓契约、一键接进 CI 与 pre-commit |
+| **想清楚（10）** | `kelin-mode`、`kelin-product`、`kelin-grill`、`kelin-reframe`、`kelin-plan`、`kelin-deepsearch`、`kelin-map`、`kelin-legacy`、`kelin-multirepo`、`kelin-ci` | 自动编排与九条剧本路由、PRD 底线、设计树逐层拷问（`grill`）、术语重构与专家拔深（`reframe`）、含事前验尸的计划门禁、分轨深度调研、功能映射、老仓切片与多仓契约、一键接 CI |
 | **做扎实（5）** | `kelin-correctness`、`kelin-verify`、`kelin-refine`、`kelin-guard`、`kelin-safety` | 红-绿-重构 TDD 与行为边界矩阵+水测试体检、实跑验收出带指纹回执、按必要性删多余代码、bug 变防再犯检查与棘轮、高危操作拦截与编辑冻结 |
-| **交出去（9）** | `kelin-review`、`kelin-delegate`、`kelin-audit`、`kelin-ui`、`kelin-unslop`、`kelin-brief`、`kelin-ship`、`kelin-release`、`kelin-watch` | 带指纹分级自审、跨 CLI 只读/实现委托、全仓只读体检与覆盖声明、前端设计规范与渲染界面审查、文字去 AI 味、人话状态简报、分支交付预检、发版计划与闸门、CI 失败分类盯梢 |
-| **接得住（6）** | `kelin-recall`、`kelin-branches`、`kelin-agents`、`kelin-neat`、`kelin-reflect`、`kelin-principles` | 从仓库状态重建现场、分支清理看板（只报不删）、`AGENTS.md` 预算体检、全仓文档口径对齐、事后复盘与长任务决策日志、十条操作底线与六条工程原则 |
+| **交出去（12）** | `kelin-review`、`kelin-delegate`、`kelin-arena`、`kelin-audit`、`kelin-100x`、`kelin-complexity`、`kelin-ui`、`kelin-unslop`、`kelin-brief`、`kelin-ship`、`kelin-release`、`kelin-watch` | 含实跑证伪对抗的带指纹自审、跨 CLI 委托、隔离赛马嫁接（`arena`）、全仓只读体检、第一性原理 100x 优化评审、切斯特顿栅栏护栏瘦身审计、界面设计与渲染审查、去 AI 味、状态简报、分支交付预检、发版闸门、CI 盯梢 |
+| **接得住（7）** | `kelin-recall`、`kelin-teach`、`kelin-branches`、`kelin-agents`、`kelin-neat`、`kelin-reflect`、`kelin-principles` | 从仓库状态重建现场、渐进叠加式只读代码讲解（`teach`）、分支清理看板（只报不删）、`AGENTS.md` 预算体检、全仓文档口径对齐、事后复盘与长任务决策日志、十条操作底线与六条工程原则 |
 | **验证自己（2）** | `kelin-verify-app`、`kelin-benchmark` | 生成项目本地 `verify-*` 验收手册、5 轮性能取证与有上限迭代停止谓词（本仓自测与文档守门脚本位于 `dev/` 与 `tests/`） |
 
 </details>
@@ -293,4 +297,4 @@ node dev/verify-stack/scripts/verify-stack.mjs run --all --output /tmp/kelin-che
 
 ## 许可
 
-MIT。设计灵感来自 pstack（Cursor，MIT）、open-pstack（Eric Litman，MIT）与 demolab（Google LLC，Apache-2.0），详见 [NOTICE](NOTICE)。仓内文本、脚本与验证器均为独立中文工程实现，未逐字复制上游源码。
+MIT。设计灵感来自 pstack（Cursor，MIT）、open-pstack（Eric Litman，MIT）、gstack（Garry Tan，MIT）与 demolab（Google LLC，Apache-2.0），详见 [NOTICE](NOTICE)。仓内文本、脚本与验证器均为独立中文工程实现，未逐字复制上游源码。

@@ -235,7 +235,7 @@ print(json.dumps({"skills": sorted(ctx.skills), "tools": sorted(ctx.tools), "hoo
           out.hooks.includes('pre_verify') &&
           out.deny?.action === 'block' &&
           out.allow === null &&
-          out.skillCount === 31 &&
+          out.skillCount === 36 &&
           out.phase === 'intake' &&
           out.cmd.includes('light/intake');
       } catch {

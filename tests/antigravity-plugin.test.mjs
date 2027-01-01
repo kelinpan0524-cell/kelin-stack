@@ -79,7 +79,7 @@ test('install.sh installs clean Antigravity plugin, guards unsafe targets, handl
       assert.equal(report.components?.agents, 0);
       assert.equal(report.components?.hooks, 2);
       assert.equal(report.components?.rules, 1);
-      assert.equal(report.components?.skills, 31);
+      assert.equal(report.components?.skills, 36);
     }
 
     const reinstall = spawnSync('bash', [installer, '--host', 'antigravity', '--scope', 'user'], { encoding: 'utf8', env });

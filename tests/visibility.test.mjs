@@ -67,20 +67,20 @@ async function buildMinimalRepo() {
   return dir;
 }
 
-test('real repository passes visibility and offline checks with 4 visible and 27 silent skills', () => {
+test('real repository passes visibility and offline checks with 4 visible and 32 silent skills', () => {
   const syncRes = runNode(syncScript, ['--root', repo, '--check']);
   assert.equal(syncRes.status, 0, syncRes.stdout + syncRes.stderr);
   const syncData = JSON.parse(syncRes.stdout);
   assert.equal(syncData.ok, true);
   assert.deepEqual(syncData.visible, ['kelin-mode', 'kelin-review', 'kelin-ship', 'kelin-verify']);
-  assert.equal(syncData.silent, 27);
+  assert.equal(syncData.silent, 32);
   assert.deepEqual(syncData.problems, []);
 
   const offlineRes = runNode(offlineScript, ['--root', repo]);
   assert.equal(offlineRes.status, 0, offlineRes.stdout + offlineRes.stderr);
   const offlineData = JSON.parse(offlineRes.stdout);
   assert.equal(offlineData.ok, true);
-  assert.equal(offlineData.skills, 31);
+  assert.equal(offlineData.skills, 36);
   assert.deepEqual(offlineData.problems, []);
 });
 

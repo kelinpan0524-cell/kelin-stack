@@ -1248,7 +1248,7 @@ opened. The complete license is preserved in
         </g>
         <g data-graph-role="automatic-crossover" style="--step:5">
           <path data-graph-role="automatic-crossover-underlay" d="M 403 534 L 266 534" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="core-4" data-edge-to="muted-27" data-edge-label="按阶段懒加载" data-edge-key="5" data-edge-id="c-lazy" data-composition-points="403,534;266,534" data-composition-crossover="halo" data-composition-independent="true" d="M 403 534 L 266 534" class="a-default" data-animate="edge" style="--step: 5;" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-edge-from="core-4" data-edge-to="muted-32" data-edge-label="按阶段懒加载" data-edge-key="5" data-edge-id="c-lazy" data-composition-points="403,534;266,534" data-composition-crossover="halo" data-composition-independent="true" d="M 403 534 L 266 534" class="a-default" data-animate="edge" style="--step: 5;" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:6">
           <path data-graph-role="automatic-crossover-underlay" d="M 615 496 L 615 403 Q 615 391 627 391 L 786 391 Q 798 391 798 379 L 798 348" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -1315,14 +1315,14 @@ opened. The complete license is preserved in
           <text x="463" y="546.5" class="t-muted" font-size="11.5" text-anchor="start" data-card-width="154"><tspan x="463" dy="-7">mode · verify · </tspan><tspan x="463" dy="14">review · ship</tspan></text>
         </g>
 
-        <g id="node-muted-27" data-node-id="muted-27" data-node-label="27 个静音技能" tabindex="0" role="button" aria-label="聚焦27 个静音技能，按阶段懒加载，零开场占位, 编排引擎与技能库" aria-pressed="false" data-node-kind="backend" data-node-sublabel="按阶段懒加载，零开场占位" data-node-context="编排引擎与技能库" data-node-card=""><title>27 个静音技能 · 按阶段懒加载，零开场占位 · 编排引擎与技能库</title>
+        <g id="node-muted-32" data-node-id="muted-32" data-node-label="32 个静音技能" tabindex="0" role="button" aria-label="聚焦32 个静音技能，按阶段懒加载，零开场占位, 编排引擎与技能库" aria-pressed="false" data-node-kind="backend" data-node-sublabel="按阶段懒加载，零开场占位" data-node-context="编排引擎与技能库" data-node-card=""><title>32 个静音技能 · 按阶段懒加载，零开场占位 · 编排引擎与技能库</title>
           
           <rect x="40" y="496" width="226" height="76" rx="10" class="c-mask"/>
           <rect x="40" y="496" width="226" height="76" rx="10" class="c-backend" data-animate="node" style="--step: 6; --flow-node-name: archify-relay-node-5;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="tool" class="semantic-sigil s-backend" transform="translate(58 522) scale(1.5)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M9.1 9.6 4.7 14a1.9 1.9 0 0 1-2.7-2.7l4.4-4.4a4.2 4.2 0 0 1 5-5.3L8.8 4.2l3 3 2.6-2.6a4.2 4.2 0 0 1-5.3 5Z"/>
           </g>
-          <text data-node-label="" x="100" y="529.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="154">27 个静音技能</text>
+          <text data-node-label="" x="100" y="529.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="154">32 个静音技能</text>
           <text x="100" y="546.5" class="t-muted" font-size="11.5" text-anchor="start" data-card-width="154">按阶段懒加载，零开场占位</text>
         </g>
 
@@ -1381,7 +1381,7 @@ opened. The complete license is preserved in
           <rect x="669.5" y="291.5" width="74" height="37" rx="8" class="c-mask c-pill c-pill-security" data-pill-multiline=""/>
           <text x="706.5" y="313" class="t-edge-security" font-size="11" font-weight="500" text-anchor="middle"><tspan x="706.5" dy="-7.5">校验计划</tspan><tspan x="706.5" dy="15">与冻结</tspan></text>
         </g>
-        <g data-edge-from="core-4" data-edge-to="muted-27" data-edge-label="按阶段懒加载" data-edge-key="5" data-edge-id="c-lazy">
+        <g data-edge-from="core-4" data-edge-to="muted-32" data-edge-label="按阶段懒加载" data-edge-key="5" data-edge-id="c-lazy">
           <rect x="291" y="523" width="87" height="22" rx="11" class="c-mask c-pill c-pill-default"/>
           <text x="334.5" y="538.025" class="t-edge-default" font-size="11.5" font-weight="500" text-anchor="middle"><tspan x="334.5" dy="0">按阶段懒加载</tspan></text>
         </g>

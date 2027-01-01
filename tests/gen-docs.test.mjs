@@ -65,7 +65,7 @@ async function buildMiniStack(version = '0.33.0') {
     JSON.stringify({ name: 'kelin-stack-market', metadata: { version }, plugins: [{ name: 'kelin-stack', version }] }),
   );
   await mkdir(path.join(dir, '.hermes-plugin'), { recursive: true });
-  await writeFile(path.join(dir, '.hermes-plugin', 'plugin.yaml'), `name: kelin-stack\nversion: ${version}\ndescription: 31 skills\n`);
+  await writeFile(path.join(dir, '.hermes-plugin', 'plugin.yaml'), `name: kelin-stack\nversion: ${version}\ndescription: 36 skills\n`);
   await writeFile(
     path.join(dir, 'README.md'),
     '<a id="install"></a>\n## 安装指南\n\n[安装](#install) · [指南](#安装指南) · [用法](./skills/kelin-plan/SKILL.md#用法)\n',
@@ -78,7 +78,7 @@ test('real repository passes gen-docs --check with all 5 zero-LLM doc guards cle
   assert.equal(res.status, 0, res.stdout + res.stderr);
   const data = JSON.parse(res.stdout);
   assert.equal(data.ok, true);
-  assert.equal(data.skills, 31);
+  assert.equal(data.skills, 36);
   assert.equal(data.recipes, 16);
   assert.deepEqual(data.guards, {
     countsAndGroups: 0,
@@ -87,10 +87,10 @@ test('real repository passes gen-docs --check with all 5 zero-LLM doc guards cle
     legacyAndModels: 0,
     manifestsAndBudgets: 0,
   });
-  assert.equal(GROUPS.reduce((sum, g) => sum + g.names.length, 0), 31);
+  assert.equal(GROUPS.reduce((sum, g) => sum + g.names.length, 0), 36);
 });
 
-test('Guard 1 catches duplicate GROUPS, ghost/ungrouped skills, missing recipes.json, and stale 41/37 counts', async () => {
+test('Guard 1 catches duplicate GROUPS, ghost/ungrouped skills, missing recipes.json, and stale 41/37/31/27 counts', async () => {
   const { dir, groups } = await buildMiniStack();
   try {
     const clean = await generateDocs({ root: dir, check: false, groups });
@@ -114,11 +114,16 @@ test('Guard 1 catches duplicate GROUPS, ghost/ungrouped skills, missing recipes.
     });
     assert.ok(noMarker.some((p) => p.includes('missing live recipe marker for kelin-plan')));
 
-    // Stale 41 / 37 count in README
+    // Stale 41 / 37 and 31 / 27 counts in README
     await writeFile(path.join(dir, 'README.md'), '本仓包含 41 个技能与 37 静音技能。\n');
     const staleRes = await generateDocs({ root: dir, check: true, groups });
     assert.equal(staleRes.ok, false);
     assert.ok(staleRes.problems.some((p) => p.includes('stale skill count')));
+
+    await writeFile(path.join(dir, 'README.md'), '本仓包含 31 个技能与 27 个专职静音技能。\n');
+    const stalePrevRes = await generateDocs({ root: dir, check: true, groups });
+    assert.equal(stalePrevRes.ok, false);
+    assert.ok(stalePrevRes.problems.some((p) => p.includes('stale skill count')));
 
     // Missing recipes.json fails closed (never silent empty)
     await rm(path.join(dir, 'dev', 'verify-stack', 'features', 'recipes.json'));
@@ -200,7 +205,7 @@ test('Guard 4 flags .zcode/cli/, retired skills, outdated models while allowing 
   }
 });
 
-test('Guard 5 enforces 7 manifest versions, core description <=80/sum<=280, mode SKILL.md <=160L/12288B, and <=31 skills', async () => {
+test('Guard 5 enforces 7 manifest versions, core description <=80/sum<=280, mode SKILL.md <=160L/12288B, and <=36 skills', async () => {
   const { dir } = await buildMiniStack('0.33.0');
   try {
     const mkSkills = (n = 5, coreLen = 40) => {
@@ -221,9 +226,9 @@ test('Guard 5 enforces 7 manifest versions, core description <=80/sum<=280, mode
     assert.ok(longDesc.some((p) => p.includes('exceeds 80')));
     assert.ok(longDesc.some((p) => p.includes('exceeds 280')));
 
-    // >31 skills hard cap
-    const tooMany = checkManifestsAndBudgets(dir, { skills: mkSkills(32, 40) });
-    assert.ok(tooMany.some((p) => p.includes('exceeds hard cap 31')));
+    // >36 skills hard cap
+    const tooMany = checkManifestsAndBudgets(dir, { skills: mkSkills(37, 40) });
+    assert.ok(tooMany.some((p) => p.includes('exceeds hard cap 36')));
 
     // marketplace.json plugins[0].version drift
     await writeFile(

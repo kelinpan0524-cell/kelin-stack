@@ -5,10 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { runDocGuards } from './doc-guards.mjs';
 
 export const GROUPS = [
-  { title: '规划', names: ['kelin-mode', 'kelin-product', 'kelin-grill', 'kelin-plan', 'kelin-deepsearch', 'kelin-map', 'kelin-legacy', 'kelin-multirepo', 'kelin-ci'] },
+  { title: '规划', names: ['kelin-mode', 'kelin-product', 'kelin-grill', 'kelin-reframe', 'kelin-plan', 'kelin-deepsearch', 'kelin-map', 'kelin-legacy', 'kelin-multirepo', 'kelin-ci'] },
   { title: '执行', names: ['kelin-correctness', 'kelin-verify', 'kelin-refine', 'kelin-guard', 'kelin-safety'] },
-  { title: '交付', names: ['kelin-review', 'kelin-delegate', 'kelin-audit', 'kelin-ui', 'kelin-unslop', 'kelin-brief', 'kelin-ship', 'kelin-release', 'kelin-watch'] },
-  { title: '上下文', names: ['kelin-recall', 'kelin-branches', 'kelin-agents', 'kelin-neat', 'kelin-reflect', 'kelin-principles'] },
+  { title: '交付', names: ['kelin-review', 'kelin-delegate', 'kelin-arena', 'kelin-audit', 'kelin-100x', 'kelin-complexity', 'kelin-ui', 'kelin-unslop', 'kelin-brief', 'kelin-ship', 'kelin-release', 'kelin-watch'] },
+  { title: '上下文', names: ['kelin-recall', 'kelin-teach', 'kelin-branches', 'kelin-agents', 'kelin-neat', 'kelin-reflect', 'kelin-principles'] },
   { title: '验证', names: ['kelin-verify-app', 'kelin-benchmark'] },
 ];
 

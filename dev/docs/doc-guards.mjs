@@ -18,7 +18,7 @@ export const RETIRED_SKILLS = [
 export const CORE_SKILLS = ['kelin-mode', 'kelin-verify', 'kelin-review', 'kelin-ship'];
 export const OUTDATED_MODEL_RE = /\b(?:gpt-4(?:\.[0-9]+|o)?|gpt-5(?:\.[0-9]+)?|claude-3(?:\.[0-9]+)?|gemini-2(?:\.[0-9]+)?)\b/i;
 export const HARDCODED_MODEL_RE = /\b(?:claude-(?:opus|sonnet|haiku|3|4)[a-z0-9._-]*|gpt-(?:4|5|6)[a-z0-9._-]*|o[134]-(?:mini|preview|pro)\b|gemini-(?:1|2|3|4)[a-z0-9._-]*|deepseek-(?:r1|v3|chat|coder)[a-z0-9._-]*)\b/i;
-export const STALE_COUNT_RE = /(?:41\s*(?:个技能|个\s*skills?|skills?)|37\s*(?:个?静音|个?专职|silent))/i;
+export const STALE_COUNT_RE = /(?<!\d)(?:(?:41|31)\s*(?:个?技能|个\s*skills?|skills?)|(?:37|27)\s*(?:个?静音|个?专职|silent))/i;
 export const BACKTICK_PATH_WHITELIST = ['docs/archive/', 'docs/plans/', 'skills/setup-pstack/'];
 
 const TRACKED_PREFIX_RE = /^(?:skills|dev|tests|hooks|rules|docs|evals|assets|agents-digest)\//;
@@ -376,8 +376,8 @@ export function checkManifestsAndBudgets(root, { skills }) {
     if (bytes > 12288) problems.push(`guard5: skills/kelin-mode/SKILL.md has ${bytes} bytes (max 12288)`);
   }
 
-  if (skills.length > 31) {
-    problems.push(`guard5: skill count ${skills.length} exceeds hard cap 31`);
+  if (skills.length > 36) {
+    problems.push(`guard5: skill count ${skills.length} exceeds hard cap 36`);
   }
   return problems;
 }

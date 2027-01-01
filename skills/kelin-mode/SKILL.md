@@ -7,11 +7,11 @@ description: 工程总入口与自动编排：用“kelin mode setup”接入仓
 
 > `$SKILL_DIR` 为本 Skill 目录绝对路径，执行前替换。
 
-常驻 4 核心入口（`kelin-mode`/`kelin-verify`/`kelin-review`/`kelin-ship`），27 专职技能静音；按需以 `"$SKILL_DIR"/../<skill>/SKILL.md` 读取（Hermes 用 `kelin_skill`）：
-- 规划：`kelin-product`/`kelin-grill`/`kelin-plan`/`kelin-deepsearch`/`kelin-map`/`kelin-legacy`/`kelin-multirepo`/`kelin-ci`
+常驻 4 核心入口（`kelin-mode`/`kelin-verify`/`kelin-review`/`kelin-ship`），32 专职技能静音；按需以 `"$SKILL_DIR"/../<skill>/SKILL.md` 读取（Hermes 用 `kelin_skill`）：
+- 规划：`kelin-product`/`kelin-grill`/`kelin-reframe`/`kelin-plan`/`kelin-deepsearch`/`kelin-map`/`kelin-legacy`/`kelin-multirepo`/`kelin-ci`
 - 执行：`kelin-correctness`/`kelin-refine`/`kelin-guard`/`kelin-safety`
-- 交付：`kelin-delegate`/`kelin-audit`/`kelin-ui`/`kelin-unslop`/`kelin-brief`/`kelin-release`/`kelin-watch`
-- 上下文：`kelin-recall`/`kelin-branches`/`kelin-agents`/`kelin-neat`/`kelin-reflect`/`kelin-principles`
+- 交付：`kelin-delegate`/`kelin-arena`/`kelin-audit`/`kelin-100x`/`kelin-complexity`/`kelin-ui`/`kelin-unslop`/`kelin-brief`/`kelin-release`/`kelin-watch`
+- 上下文：`kelin-recall`/`kelin-teach`/`kelin-branches`/`kelin-agents`/`kelin-neat`/`kelin-reflect`/`kelin-principles`
 - 验证：`kelin-verify-app`/`kelin-benchmark`
 
 阶段表、门禁产物、三档决策与旧名重定向见 [references/routing.md](references/routing.md)；轻剧本细则见 [references/playbooks.md](references/playbooks.md)。

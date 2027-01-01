@@ -200,7 +200,7 @@ test('0.32.0 -> 0.33.0 Codex copy-upgrade removes retired managed skills, strips
   execFileSync('git', ['-c', 'user.email=fixture@example.org', '-c', 'user.name=fixture', 'commit', '-qm', 'fixture'], { cwd, env });
 
   const currentSkills = readdirSync(join(cwd, 'skills')).filter((n) => existsSync(join(cwd, 'skills', n, 'SKILL.md'))).sort();
-  assert.equal(currentSkills.length, 31);
+  assert.equal(currentSkills.length, 36);
   const retired = [
     'kelin-verify-stack', 'kelin-health', 'kelin-docs', 'kelin-evals',
     'kelin-goal', 'kelin-blast-radius', 'kelin-tdd', 'kelin-test-audit', 'kelin-loop', 'kelin-decision-log',
@@ -226,7 +226,7 @@ test('0.32.0 -> 0.33.0 Codex copy-upgrade removes retired managed skills, strips
   assert.match(up.stderr, /kelin-custom-local/, 'unmanaged kelin-* dir must emit warning');
 
   const onDisk = readdirSync(skillsDir).filter((n) => !n.startsWith('.')).sort();
-  assert.equal(onDisk.length, 32, `expected 31 managed + 1 unmanaged, got ${onDisk.length}`);
+  assert.equal(onDisk.length, 37, `expected 36 managed + 1 unmanaged, got ${onDisk.length}`);
   for (const name of retired) assert.equal(existsSync(join(skillsDir, name)), false, `retired dir still present: ${name}`);
   for (const name of currentSkills) assert.equal(existsSync(join(skillsDir, name, 'tests')), false, `tests/ leaked into ${name}`);
   assert.equal(readFileSync(join(skillsDir, 'kelin-custom-local/keep.txt'), 'utf8'), 'preserve-me\n');
@@ -253,7 +253,7 @@ test('0.32.0 -> 0.33.0 Codex copy-upgrade removes retired managed skills, strips
   // --subset remains additive and keeps other managed skills intact
   const sub = spawnSync('bash', ['install.sh', '--host', 'codex', '--scope', 'user', '--subset', 'kelin-plan'], { cwd, env, encoding: 'utf8' });
   assert.equal(sub.status, 0, sub.stderr);
-  assert.equal(readdirSync(skillsDir).filter((n) => !n.startsWith('.')).length, 31);
+  assert.equal(readdirSync(skillsDir).filter((n) => !n.startsWith('.')).length, 36);
 });
 
 test('install.sh rejects symlinked or invalid source skills without mutating external tests/ dirs (R1-01)', t => {
@@ -428,7 +428,7 @@ test('install.sh blocks symlinked .agents or skills target dirs across Codex/Ant
   assert.equal(existsSync(join(realProj, '.agents/skills/kelin-goal')), false, 'retired skill must be removed from real target');
   const updatedManifest = JSON.parse(readFileSync(join(realProj, '.agents/skills/.kelin-install.json'), 'utf8'));
   assert.equal(updatedManifest.entries.includes('kelin-goal'), false);
-  assert.equal(updatedManifest.entries.length, 31);
+  assert.equal(updatedManifest.entries.length, 36);
   assert.equal(readFileSync(join(lexProj, '.agents/skills/kelin-goal/SKILL.md'), 'utf8'), 'LEX_KEEP\n');
 
   // 2e. Paths containing newline (\n) or carriage return (\r) are rejected across install & uninstall without truncating to outside dirs (R3-01)
