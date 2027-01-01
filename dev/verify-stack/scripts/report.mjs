@@ -29,7 +29,7 @@ export function renderReport(receipt) {
     `- 被测插件：${receipt.plugin.name || 'unknown'} ${receipt.plugin.version || ''}`,
     `- 插件目录：${receipt.plugin.root}`,
     `- 插件内容哈希：\`${receipt.plugin.treeHash}\`（${receipt.plugin.treeHash === receipt.plugin.treeHashAfter ? '检查前后一致' : '检查前后不一致'}）`,
-    `- ZCode：${receipt.zcodeVersion || 'unknown'}`,
+    `- ZCode：${receipt.zcodeVersion === null ? 'not run' : receipt.zcodeVersion || 'unknown'}`,
     `- 开始：${receipt.started}`,
     `- 结束：${receipt.finished}`,
     `- 功能：${receipt.features.length} 个；断言：${assertions.length} 条（失败 ${failedAssertions.length} 条）；无头会话：${receipt.sessionsRun} 个`,
@@ -72,7 +72,7 @@ export function renderReport(receipt) {
     '## 边界',
     '',
     '- `setup` 只做静态检查：安装向导类 skill 会改写真实配置，验证过程不执行它。',
-    '- 无头会话沿用当前用户已有的 ZCode 登录，不读取、不复制任何凭据。',
+    '- 纯静态验收不检查登录；ZCode 诊断会检查本地登录配置。',
     '- 插件目录只读；开始和结束各算一次树哈希，两次不一致直接判失败。',
     '',
   );
@@ -89,7 +89,7 @@ export function renderGate(receipt) {
     `- Plugin tree: ${String(receipt?.plugin?.treeHash || '').slice(0, 16) || 'omitted'}...`,
     `- Result: ${receipt?.ok ? 'PASSED' : 'FAILED'}`,
     `- Features: ${features.length}; assertions: ${assertions.length}; headless sessions: ${receipt?.sessionsRun ?? 0}`,
-    `- ZCode: ${sanitizeText(receipt?.zcodeVersion) || 'omitted'}`,
+    `- ZCode: ${receipt?.zcodeVersion === null ? 'not run' : sanitizeText(receipt?.zcodeVersion) || 'omitted'}`,
     `- Policy: this gate verifies one pinned plugin tree; a changed tree needs a fresh run.`,
   ];
   return lines.join('\n');
