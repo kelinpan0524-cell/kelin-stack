@@ -341,7 +341,7 @@ assert "kelin" in ctx.commands
 
 # 1. kelin_skill on-demand loader + traversal guard
 skill_list = json.loads(ctx.tools["kelin_skill"]["handler"]({"action": "list"}))
-assert skill_list["ok"] and skill_list["count"] == 31, skill_list
+assert skill_list["ok"] and skill_list["count"] == 36, skill_list
 for tname, tinfo in ctx.tools.items():
     assert "41" not in json.dumps(tinfo["schema"]), f"stale 41 in {tname}"
 # Installed plugin lacks dev/health.mjs -> health returns STACK_ONLY

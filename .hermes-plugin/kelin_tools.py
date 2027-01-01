@@ -370,9 +370,9 @@ TOOL_SPECS: dict[str, tuple[str, dict[str, Any], list[str], str]] = {
         "🛡️",
     ),
     "kelin_skill": (
-        "List or load any of the 31 bundled kelin-* workflow skills and their reference manuals on demand with resolved absolute skill_dir paths.",
+        "List or load any of the 36 bundled kelin-* workflow skills and their reference manuals on demand with resolved absolute skill_dir paths.",
         {
-            "action": {"type": "string", "enum": ["list", "view"], "description": "list returns all 31 skills; view loads SKILL.md or a reference file."},
+            "action": {"type": "string", "enum": ["list", "view"], "description": "list returns all 36 skills; view loads SKILL.md or a reference file."},
             "name": {"type": "string", "description": "Skill slug (e.g. kelin-plan, kelin-correctness, kelin-delegate)."},
             "reference": {"type": "string", "description": "Optional filename inside the skill's references/ directory."},
         },

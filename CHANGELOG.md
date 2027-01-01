@@ -1,5 +1,22 @@
 # Changelog
 
+# 0.37.0（2027-01-01）
+
+新增 **5 个静音专职技能（全部标注为 static-only、零增加开场常驻上下文）**，并原地增强 `kelin-review` 与 `kelin-plan`（升级至 **36 技能 = 4 常驻核心入口 + 32 静音专职**，4 核心入口描述与常驻名额严格不变）：
+
+- **5 个新增静音专职技能（均设裸 YAML `disable-model-invocation: true` 与 `agents/openai.yaml`）**：
+  - `kelin-100x`（第一性原理「许愿式 100 倍优化」只读评审，附公开脱敏参考 `references/example-local-aggregate.md`）：严格只读不动手，先锚定指标与基线、显式区分实测/推算/猜测、逐环第一性原理拷问（敢直接删掉无存在价值的整环）、按 Amdahl 定律找端到端极限并输出「依据 + 收益 + 代价风险 + 1–2 天带量化成功标准的最小验证」。
+  - `kelin-reframe`（灵感自 `pstack /reframe` + `/sharpen`）：面向需求模糊场景的深度问题重构与专家视角拔深——从一手材料拆出 2–3 种可能问题定性、给出按实现影响排序的 8–12 个专业术语（强制要求外部链接实际打开核验原文一致否则删去）、2–3 个相邻领域借词与失效边界、4 步专家拔深，并区分先走 `kelin-mode prototype` 抛弃式实验的技术分叉与留给人拍板的偏好决策。
+  - `kelin-arena`（灵感自 `pstack /arena` + 双 Agent 隔离竞争）：复杂算法与高代价架构分叉的 6 阶段赛马嫁接流程（Frame/Fan-out/Cross-judge/Pick/Graft/Verify）——量表对候选盲隔离、独立工作树防污染并尊重 24GB 内存预算、跨模型只读裁判按量表盲评、全不达标一律退回绝不矮子里拔将军，选中最佳底座后手工第一性原理消化嫁接 1–2 个亮点并重跑 `kelin-verify`。
+  - `kelin-teach`（灵感自 `pstack /teach` + `/how` + `/why`）：只读渐进叠加式子系统与大改讲解——直接给最小完整讲解不考问对方、并行核查「怎么跑」与「为什么这么造」并完整保留记录明写/推断/未答三档置信度、≥3 个移动部件强制用 2–3 步递进叠加小图（严禁上来扔大杂烩总图）、禁用表演式套话与假停顿并过 `kelin-unslop`。
+  - `kelin-complexity`（灵感自 `gstack /complexity-killer` + `pstack /no-prose`）：切斯特顿栅栏式复杂度与护栏只读瘦身审计——专门体检 CI 工作流、Git/Agent 钩子、常驻规则文档、门禁脚本与历史配置，严守 `unknown != harmless`、按持续成本/唯一拦住风险（fail-closed 不可逆分层）/四分类裁决（`KEEP`/`NARROW`/`REMOVE`/`UNKNOWN`，慢测试转 `kelin-correctness`）/可回滚四件套输出交人拍板，并融合 `no-prose` 逐条主张编码证真后再删散文，绝不自动改删任何文件。
+- **2 项现有技能原地增强（不占新名额）**：
+  - `kelin-review`：在「跨模型对抗」段增补**实跑证伪对抗模式**（灵感自 `pstack /interrogate`）——先钉意图、隔离工作树不污染主树、对抗者只靠真实命令与失败输出击穿改动/设计、主裁逐条重跑合并同根因并并列注明发现者、显式报告各对抗者 `Dropped` 数量与淘汰原因。
+  - `kelin-plan`：在设计草图与 `# 风险与回滚` 模板增补**事前验尸（Pre-mortem）**——上线或大重构前假设「3 个月后彻底翻车」，倒推最致命 3 个具体死因、触发影响、前置防线与回滚步骤。
+- **守门、评估、文档、Archify 与版本同步**：
+  - 更新 `skills/kelin-mode/SKILL.md`（32 静音技能 5 分组）、`dev/docs/gen-docs.mjs`（36 技能 5 分组）、`dev/docs/doc-guards.mjs`（guard5 上限调至 36 且 `STALE_COUNT_RE` 拦截旧 `31/27` 计数）、`evals/trigger-evals.json`（5 新技能正样本全覆盖且与 10 负样本零碰撞）、`.hermes-plugin/` 技能计数描述及全套单测/冒烟断言。
+  - 更新 `NOTICE`、6 处宿主清单（共 7 个版本字段）至 `0.37.0`；同步更新 `README.md`、`docs/usage-guide.md`、`docs/support-matrix.md`、`docs/skills.md`、`agents-digest/kelin-AGENTS.md`、重新编译 `docs/index.html` 与 `assets/readme/arch-overview-{light,dark}.svg`，并顺手修正 PR #53 遗留的 3 条路由触发示例措辞（`kelin mode setup，先预览`、`全仓审查，只读`、`先写个 10 行最小探针`）。
+
 # 0.36.0（2026-12-31）
 
 将 `kelin-review` 交付审查门禁升级为**双层纯 JSON 架构**（机器门禁 `.kelin/review-gate.json` + 自动渲染人类报告 `.kelin/review.md`，零 Markdown 正则扫描、完整兼容旧 `.kelin/review.md`，保持 **31 技能 = 4 核心入口 + 27 静音专职**）：

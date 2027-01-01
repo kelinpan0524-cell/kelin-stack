@@ -21,6 +21,14 @@ node "$SKILL_DIR"/scripts/gate-scan.mjs --base origin/main
 
 按 `review` 分工执行；需跨模型时用不同模型系列只读 CLI（`delegate.mjs run --stage review --runner codex` / `--runner antigravity` 或 `claude -p --permission-mode plan`；同模型子代理不可替代）。Codex 结构化输出可传 `--output-schema "$SKILL_DIR/schemas/review-gate.schema.json"`。只认实跑证据，阻塞项交 [verifier.md](../kelin-mode/roles/verifier.md) 复验、主裁回读取证，只报不修。
 
+### 实跑证伪对抗模式
+
+针对高风险改动或关键设计，可用实跑证伪代替泛泛挑刺：
+
+1. **先钉意图**：开头一句话复述改动/设计要达成的真实意图，意图不清先问人再开跑。
+2. **隔离工作树实跑击穿**：在包含当前未提交改动的隔离工作树中，让对抗审查者只靠**实跑证据**尝试击穿改动或设计（失败单测、复现脚本、命令输出或设计探针；复现脚本留在各自工作树、不污染主树）；每条发现必须附「**精确可复跑命令 + 实跑失败输出 + 违背的意图要求**」。未实跑的风格、命名、未来假设一律排除；若确实击不穿，直接回报“无实跑发现”属合法结果。
+3. **主裁逐条重跑与显式丢弃汇报**：主裁逐条重跑验证，只保留确实复现失败且真正破坏意图的发现，每条保留项注明发现者；同根因的已实跑漏洞合并保留并并列注明发现者（不同对抗者独立实跑证出的不同漏洞全部保留）；汇报时必须显式列出各对抗者的 **`Dropped` 数量与丢弃原因**（仅统计未实跑、无命令证据、无法复现或未违背意图而被淘汰的项，不含同根因合并），绝不静默吞掉或盲信转发。
+
 ## 双层纯 JSON 门禁与失败显性化
 
 - **机器门禁（`.kelin/review-gate.json`）**：遵循 [schemas/review-gate.schema.json](schemas/review-gate.schema.json)，由 `review-gate.mjs` 纯 JSON 校验（零 Markdown 正则）；`review-check.mjs --write --render` 渲染 `.kelin/review.md` 并绑定 `gateHash`、`reportHash` 与工作树指纹。
