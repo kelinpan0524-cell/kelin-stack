@@ -24,7 +24,7 @@ node "$SKILL_DIR"/scripts/stages.mjs reset review --host workbuddy
 ```
 
 - 优先级：当次参数 > `--host <codex|antigravity|hermes|workbuddy|zcode>` 宿主设置 > 通用阶段设置 > 旧角色设置 > 默认值（`plan-review`/`review` 默认 Codex，其余由当前助手处理）。
-- 切换助手会清空旧助手专用参数；可写阶段还可选 `zcode`，读类角色禁止 `zcode`；Hermes 不把开发派给 agy，手动调用带 `--host hermes`；当前助手自审须另开独立只读子代理。
+- 切换助手会清空旧助手专用参数；可写阶段还可选 `zcode`，读类角色禁止 `zcode`；Hermes 手动调用带 `--host hermes`（涉敏业务仓开发不派给 agy）；当前助手自审须另开独立只读子代理。
 - 派工主命令：`node "$SKILL_DIR"/scripts/delegate.mjs run --stage <阶段> --workspace "$PWD" --prompt "<任务与边界>"`（先 `--dry-run` 核对）。
 
 ## 角色与向后兼容

@@ -81,12 +81,14 @@ test('timeout preserves edits, requires explicit recovery, resumes only once', a
   assert.equal(calls().trim().split('\n').length, 2);
 });
 
-test('Hermes, dry-run and bad job ids do not launch work', t => {
-  const { root, run } = fixture(t);
-  assert.equal(run(...start, '--host', 'hermes', '--prompt', 'x').status, 'USE_HOST');
+test('dry-run and bad job ids do not launch work, while Hermes can launch background agy jobs', async t => {
+  const { root, run, wait } = fixture(t);
   assert.equal(run(...start, '--dry-run', '--prompt', 'x').status, 'DRY_RUN');
   assert.equal(run('result','--job','../delegate').ok, false);
   assert.equal(existsSync(path.join(root,'calls')), false);
+  const started = run(...start, '--host', 'hermes', '--prompt', 'ok');
+  assert.equal(started.status, 'STARTED');
+  assert.equal((await wait(started.job)).status, 'SUCCESS');
 });
 
 test('incomplete, malformed, empty or failed review never reports success', async t => {

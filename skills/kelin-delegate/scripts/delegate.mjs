@@ -260,7 +260,7 @@ async function main() {
   const resolved = resolveRole(role, cfg, assignment?.runner ?? overrides.runner);
   if (resolved.status) print({ ok: false, status: resolved.status, role, candidates: [...Object.keys(RUNNERS), 'host'], hint: '保存偏好: delegate.mjs config --set-role ' + role + '=<runner|host|a,b>' });
   const [pick, ...rest] = Array.isArray(resolved.runner) ? resolved.runner : [resolved.runner];
-  if (pick === 'host' || (host === 'hermes' && role === 'implement' && pick === 'antigravity')) {
+  if (pick === 'host') {
     print({ ok: false, status: 'USE_HOST', role, stage, hint: role === 'critique' ? '请另开独立只读子代理复审。' : '由当前宿主执行。' });
   }
   if (background && pick !== 'antigravity') throw new Error('--background requires antigravity');
