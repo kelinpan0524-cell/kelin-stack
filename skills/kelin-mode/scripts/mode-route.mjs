@@ -51,7 +51,7 @@ export function routeTask(task, projectRoot = process.cwd(), host = '') {
   const needsSetup = !hasWorkflow;
   const verifySkills = findVerifySkillsInRoot(root);
 
-  const { explicitReadOnly, hasWriteIntent, isExplicitSetup, isAudit, isExplicitDeepSearch, isInvestigateCue } = intent(text);
+  const { explicitReadOnly, hasWriteIntent, isExplicitSetup, isAudit, isExplicitDeepSearch, isInvestigateCue, isPureQuestion } = intent(text);
   const isBabysit = /(盯\s*pr|盯着.*pr|看下\s*pr|守\s*pr|pr\s*评论|修\s*ci|ci\s*挂了|ci\s*红了|分支清理|清理分支|工作树清理|哪些分支能删|\bbabysit\b|\bwatch\s+pr\b|\bworktree\s+cleanup\b)/i.test(text);
   const isPrototype = !/(?:产品原型|原型图|按原型|照着?原型|demo\s*环境)/i.test(text)
     && /(?:(?:做个?|写个?|搭个?|出个?|先做|快速|最小|抛弃式)\s*原型|原型验证|(?:做个?|写个?|搭个?)\s*demo\b|\bdemo\s*(?:验证|样板|页面)|\bprototype\b|\bpoc\b|最小探针|真探针|先试一下|验证方案可行性|草稿样板|抛弃式)/i.test(text);
@@ -75,6 +75,10 @@ export function routeTask(task, projectRoot = process.cwd(), host = '') {
     mode = 'investigate';
     playbook = 'investigate';
     reason = '明确要求只读，走只读调研剧本，输出带文件证据的结论且不改代码不建分支';
+  } else if (isPureQuestion && !hasWriteIntent) {
+    mode = 'investigate';
+    playbook = 'investigate';
+    reason = '纯问题询问且未明确要求改动，先走只读调研（不改代码也不建分支）';
   } else if (isBabysit) {
     mode = 'babysit';
     playbook = 'babysit';
