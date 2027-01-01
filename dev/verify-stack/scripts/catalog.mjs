@@ -23,7 +23,7 @@ async function readManifests(ctx) {
   return found;
 }
 
-async function checkManifest(ctx) {
+export async function checkManifest(ctx) {
   const manifests = await readManifests(ctx);
   const assertions = [assertion('manifest-present', manifests.length > 0, manifests.map((m) => m.path).join(', ') || 'none')];
   for (const manifest of manifests) {
@@ -48,8 +48,10 @@ async function checkManifest(ctx) {
     }
   }
   assertions.push(assertion('declared-dirs', declared.every((entry) => entry.exists), declared.map((entry) => `${entry.key}:${entry.rel}=${entry.exists}`).join(' ')));
-  const validated = await zcode(ctx.zcodeRef, ['plugins', 'validate', ctx.pluginRoot], { timeoutMs: 60_000 });
-  assertions.push(assertion('cli-validate', validated.code === 0, (validated.stdout || validated.stderr).trim()));
+  if (ctx.zcodeRef) {
+    const validated = await zcode(ctx.zcodeRef, ['plugins', 'validate', ctx.pluginRoot], { timeoutMs: 60_000 });
+    assertions.push(assertion('cli-validate', validated.code === 0, (validated.stdout || validated.stderr).trim()));
+  }
   return { feature: `${ctx.harness}:manifest`, kind: 'static', ok: assertions.every((entry) => entry.ok), assertions, details: { manifests: manifests.map((manifest) => ({ path: manifest.path, name: manifest.data?.name, version: manifest.data?.version })) } };
 }
 
@@ -75,6 +77,11 @@ async function checkCatalog(ctx) {
     if (seen.has(name)) assertions.push(assertion(`unique:${name}`, false, 'duplicate skill name'));
     seen.add(name);
   }
+  const cliEntries = ctx.zcodeRef ? await checkCliCatalog(ctx, names, assertions) : null;
+  return { feature: `${ctx.harness}:catalog`, kind: 'static', ok: assertions.every((entry) => entry.ok), assertions, details: { skills: rows, cliEntries: cliEntries?.length ?? null } };
+}
+
+async function checkCliCatalog(ctx, names, assertions) {
   const listed = await zcode(ctx.zcodeRef, ['skills', 'list', '--json', '--cwd', ctx.pluginRoot], { timeoutMs: 120_000 });
   let cliEntries = [];
   if (listed.code === 0) {
@@ -94,10 +101,8 @@ async function checkCatalog(ctx) {
     assertions.push(assertion('cli-catalog-entries', missing.length === 0, missing.length ? `missing ${missing.join(',')}` : `${cliEntries.length} entries`));
     const withoutQualified = cliEntries.filter((entry) => !entry.qualifiedName);
     assertions.push(assertion('cli-catalog-qualified', withoutQualified.length === 0, withoutQualified.map((entry) => entry.name).join(',') || 'all qualified'));
-  } else {
-    assertions.push(assertion('cli-catalog-installed', true, 'plugin not installed at this path; catalog verified from disk only'));
   }
-  return { feature: `${ctx.harness}:catalog`, kind: 'static', ok: assertions.every((entry) => entry.ok), assertions, details: { skills: rows, cliEntries: cliEntries.length } };
+  return cliEntries;
 }
 
 async function checkAgents(ctx) {

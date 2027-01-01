@@ -10,13 +10,16 @@
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/verify-stack.XXXXXX")/run"
 
 node dev/verify-stack/scripts/offline-check.mjs
-node dev/verify-stack/scripts/verify-stack.mjs doctor --output "$OUT/doctor"
 node dev/verify-stack/scripts/verify-stack.mjs run --all --output "$OUT/static"
+
+# 以下为可选的 ZCode 诊断与在线验证
+node dev/verify-stack/scripts/verify-stack.mjs doctor --output "$OUT/doctor"
 node dev/verify-stack/scripts/verify-stack.mjs run --all --live --output "$OUT/live"
 node dev/verify-stack/scripts/verify-stack.mjs smoke --host antigravity
 ```
 
-- `--output` 必须是尚不存在或空的目录；`run --all` 默认只跑静态检查（0 token），加 `--live` 才开无头 ZCode 会话。
+- `--output` 必须是尚不存在或空的目录；`run --all` 默认从磁盘验证清单、技能目录和工具等（0 token），不需要 ZCode CLI、登录或安装插件。`zcode:` 是功能标识前缀；`zcodeVersion: null` 表示未运行 CLI，不能作为 live 证据。
+- `doctor`、`--probe` 和实际 live 用例仍检查 CLI 与登录；探测失败阻断。`--live` 必须选中可执行的在线用例，须满足会话上限和插件可见性要求。
 - 分类映射见 `dev/verify-stack/features/registry.json`（含 `dev/** -> tools`、`tests/** -> nonRuntime`）；配方见 `dev/verify-stack/features/recipes.json`（16 条带 `skill_called` 断言）。
 - 发布证据评论与状态需显式 `--confirm`：`node dev/verify-stack/scripts/verify-stack.mjs publish --run <DIR> --repo <owner/repo> --pr <N> --sha <40位SHA> --confirm`。
 

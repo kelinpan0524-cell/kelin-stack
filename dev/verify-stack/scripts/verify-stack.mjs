@@ -132,20 +132,11 @@ const substitute = (assertions, ctx) =>
 
 async function runVerification(options) {
   const started = nowIso();
-  const zcodeRef = await resolveZcode();
   const registry = await loadRegistry();
   const recipes = await loadRecipes();
-  const pluginRoot = path.resolve(options.plugin || (await discoverPlugin(zcodeRef)));
+  const pluginRoot = path.resolve(options.plugin || (await discoverPlugin(null)));
   const output = await ensureFreshDir(options.output);
   const pluginMeta = await readPluginMeta(pluginRoot);
-  const version = await zcodeVersion(zcodeRef);
-  const doctor = await runDoctor({ pluginRoot, output: path.join(output, 'doctor'), probe: options.probe, zcodeRef });
-  if (doctor.result !== 'pass') {
-    const fail = { tool: 'kelin-verify-stack', schema: 1, ok: false, failure: doctor.reason, doctor, plugin: { root: pluginRoot, ...pluginMeta }, started, finished: nowIso() };
-    await writeJson(path.join(output, 'receipt.json'), fail);
-    throw new Error(`doctor failed: ${doctor.reason}`);
-  }
-
   const available = await inventory(pluginRoot, registry);
   const availableSet = new Set(available.map((entry) => entry.feature));
   let selected;
@@ -189,6 +180,21 @@ async function runVerification(options) {
     throw new Refused(`${planned} planned sessions exceed the limit of ${SESSION_LIMIT}; name fewer features or pass --wide "<reason>"`);
   }
   if (options.wide && !sanitizeText(options.wide)) throw new Error('Wide reason must be printable ASCII, at most 160 characters, without backticks or angle brackets');
+  if (options.live && !planned) throw new Refused('--live requires at least one runnable live feature');
+  const offline = !planned && !options.probe;
+  const zcodeRef = offline ? null : await resolveZcode();
+  const version = offline ? null : await zcodeVersion(zcodeRef);
+  const checkDiskManifest = offline && !cases.some(item => item.feature === 'zcode:manifest');
+  const doctor = await runDoctor({
+    pluginRoot, output: path.join(output, 'doctor'), probe: options.probe, offline, zcodeRef,
+    manifestRegistry: checkDiskManifest ? registry : null,
+  });
+  if (doctor.result !== 'pass') {
+    const fail = { tool: 'kelin-verify-stack', schema: 1, ok: false, failure: doctor.reason, doctor, plugin: { root: pluginRoot, ...pluginMeta }, started, finished: nowIso() };
+    await writeJson(path.join(output, 'receipt.json'), fail);
+    throw new Error(`doctor failed: ${doctor.reason}`);
+  }
+
   if (planned > 0) {
     const visibility = await pluginVisible(zcodeRef, pluginMeta.name, output);
     if (!visibility.visible) {
@@ -336,9 +342,8 @@ async function selfTest(options) {
   const testFiles = (await readdir(testDir)).filter((entry) => entry.endsWith('.test.mjs')).map((entry) => path.join(testDir, entry));
   const tests = await run(process.execPath, ['--test', ...testFiles], { timeoutMs: 120_000 });
   if (tests.code !== 0) throw new Error(`Unit tests failed:\n${tests.stdout}\n${tests.stderr}`);
-  const zcodeRef = await resolveZcode();
   const registry = await loadRegistry();
-  const pluginRoot = path.resolve(options.plugin || (await discoverPlugin(zcodeRef)));
+  const pluginRoot = path.resolve(options.plugin || (await discoverPlugin(null)));
   const available = await inventory(pluginRoot, registry);
   const staticFeatures = available.filter((entry) => entry.kind === 'static').map((entry) => entry.feature);
   const live = options.noLive ? [] : ['zcode:skill-invocation:kelin-principles'];
@@ -364,9 +369,8 @@ async function main() {
     return;
   }
   if (options.command === 'features') {
-    const zcodeRef = await resolveZcode();
     const registry = await loadRegistry();
-    const pluginRoot = path.resolve(options.plugin || (await discoverPlugin(zcodeRef)));
+    const pluginRoot = path.resolve(options.plugin || (await discoverPlugin(null)));
     const available = await inventory(pluginRoot, registry);
     const recipes = await loadRecipes();
     for (const entry of available) {
