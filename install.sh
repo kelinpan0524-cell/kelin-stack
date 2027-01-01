@@ -640,7 +640,8 @@ valid_slug = re.compile(r"^kelin-[a-z0-9-]+$")
 deps = {
     "kelin-mode": ["kelin-agents", "kelin-audit", "kelin-ci", "kelin-map", "kelin-plan", "kelin-review", "kelin-ship", "kelin-verify", "kelin-verify-app"],
     "kelin-plan": ["kelin-delegate"],
-    "kelin-delegate": ["kelin-plan"],
+    "kelin-delegate": ["kelin-plan", "kelin-mode"],
+    "kelin-watch": ["kelin-ship"],
     "kelin-verify": ["kelin-review"],
     "kelin-review": ["kelin-mode"],
     "kelin-ship": ["kelin-review"],

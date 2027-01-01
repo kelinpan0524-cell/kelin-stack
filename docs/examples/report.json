@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "id": "report",
+  "goal": "Summarize fictional toy counts",
+  "tradeoff": "Prefer exact counts",
+  "success": "Totals reconcile",
+  "abandon": "Missing rows",
+  "scope": {
+    "allowedPaths": [
+      "docs"
+    ],
+    "forbiddenPaths": [
+      "docs/private"
+    ],
+    "forbiddenActions": [
+      "publish",
+      "merge"
+    ]
+  },
+  "acceptance": {
+    "commands": [
+      "sum-toys"
+    ],
+    "independentVerifier": "observer"
+  },
+  "budget": {
+    "deadline": "2030-01-01T12:00:00+08:00",
+    "attempts": 3,
+    "wallSec": 900,
+    "diffAddDel": 200,
+    "reviewCap": 2
+  },
+  "dependsOn": [
+    "study"
+  ],
+  "receipt": "docs/toys.json",
+  "output": "docs/toys.csv"
+}

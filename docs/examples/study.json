@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "id": "study",
+  "goal": "Compare two fictional paper indexes",
+  "tradeoff": "Prefer repeatability",
+  "success": "Same hits twice",
+  "abandon": "Missing corpus",
+  "scope": {
+    "allowedPaths": [
+      "docs"
+    ],
+    "forbiddenPaths": [
+      "docs/private"
+    ],
+    "forbiddenActions": [
+      "publish",
+      "merge"
+    ]
+  },
+  "acceptance": {
+    "commands": [
+      "compare-index"
+    ],
+    "independentVerifier": "observer"
+  },
+  "budget": {
+    "deadline": "2030-01-01T12:00:00+08:00",
+    "attempts": 3,
+    "wallSec": 900,
+    "diffAddDel": 200,
+    "reviewCap": 2
+  },
+  "dependsOn": [],
+  "receipt": "docs/result.json",
+  "output": "docs/report.md"
+}

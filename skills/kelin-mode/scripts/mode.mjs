@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFil
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { routeTask } from './mode-route.mjs';
+import { validateOrder } from './work-order.mjs';
 import { runSetup } from './mode-setup.mjs';
 import {
   assertSafeWriteTarget, hasCrossModuleHint, hasSubstantiveRisk, inspect, loadState, MODES,
@@ -29,6 +30,11 @@ function main(argv = process.argv.slice(2)) {
   const taskArg = option('--task', '');
   const host = option('--host', '');
 
+  if (command === 'order') {
+    try { emit(validateOrder(JSON.parse(readFileSync(argv[1], 'utf8')))); }
+    catch { fail('Invalid work order', 2); }
+  }
+
   if (command === 'route') {
     const fallbackTask = taskArg || argv.find((a, i) => i > 0 && !a.startsWith('-') && !['--host', '--root'].includes(argv[i - 1])) || '';
     emit(routeTask(fallbackTask, root, host));
@@ -44,7 +50,10 @@ function main(argv = process.argv.slice(2)) {
   }
 
   if (command === 'init') {
-    let mode = explicitMode || (taskArg ? (MODES.includes(routeTask(taskArg, root).mode) ? routeTask(taskArg, root).mode : 'feature') : 'feature');
+    if (argv.includes('--mode') && !explicitMode) fail('Missing --mode value', 2);
+    const decision = !explicitMode && taskArg ? routeTask(taskArg, root, host) : null;
+    if (decision?.mode === 'setup') emit(decision);
+    const mode = explicitMode || decision?.mode || 'feature';
     if (!MODES.includes(mode)) fail(`--mode must be one of ${MODES.join(', ')}`, 2);
     if (mode === 'light' && (argv.includes('--cross-module') || hasSubstantiveRisk(taskArg))) {
       fail('light mode only allows single-file low-risk edits; use --mode feature for cross-module or high-risk changes', 2);

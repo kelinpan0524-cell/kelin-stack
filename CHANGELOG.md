@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+路由与初始化统一接入预览；新增可选工单准入、导出对照、双方案匿名评判、盲测与有序合入预检。见 [本地试点](docs/bounded-delivery.md)。保留原单任务路径，不自动派工或合并。
+
 # 0.36.0（2026-12-31）
 
 将 `kelin-review` 交付审查门禁升级为**双层纯 JSON 架构**（机器门禁 `.kelin/review-gate.json` + 自动渲染人类报告 `.kelin/review.md`，零 Markdown 正则扫描、完整兼容旧 `.kelin/review.md`，保持 **31 技能 = 4 核心入口 + 27 静音专职**）：

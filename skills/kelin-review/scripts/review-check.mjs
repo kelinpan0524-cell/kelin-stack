@@ -4,7 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSyn
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { computeWorktreeFingerprint } from './fingerprint.mjs';
-import { renderReviewMarkdown, validateReviewGate } from './review-gate.mjs';
+import { judgeContest, renderReviewMarkdown, validateReviewGate } from './review-gate.mjs';
 import { evaluateReviewReport, extractTrailingVerdict, hasUnresolvedHighSeverity, hasVerdictRecord } from './review-legacy.mjs';
 
 export { evaluateReviewReport, extractTrailingVerdict, hasUnresolvedHighSeverity, hasVerdictRecord, renderReviewMarkdown, validateReviewGate };
@@ -207,8 +207,12 @@ const handleJsonGate = (ctx) => {
   }, status === 'CURRENT' ? 0 : 1);
 };
 
-const main = () => {
+const main = async () => {
   const args = process.argv.slice(2);
+  if (args[0] === '--compete') {
+    try { emit(await judgeContest(JSON.parse(readFileSync(args[1],'utf8')))); }
+    catch { emit({ ok:false, error:'Contest rejected' }, 1); }
+  }
   if (args.includes('--help') || args.includes('-h')) {
     die('Usage: node review-check.mjs [--root DIR] [--write] [--render] [--print] [--gate FILE] [--review FILE]');
   }

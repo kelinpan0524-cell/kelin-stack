@@ -297,7 +297,7 @@ function runCheck(check, checkCwd, state) {
     try {
       child = spawn('sh', ['-c', check.cmd], {
         cwd,
-        detached: process.platform !== 'win32',
+        env: check.env, detached: process.platform !== 'win32',
         stdio: ['ignore', 'pipe', 'pipe'],
       });
     } catch (error) {
@@ -397,6 +397,7 @@ async function main() {
     specHash = createHash('sha256').update(rawBytes).digest('hex');
     const raw = JSON.parse(rawBytes.toString('utf8'));
     validated = validateSpec(raw);
+    if (raw.checks.some(c => 'controls' in c)) (await import('./control-verify.mjs')).bindControls(raw, validated);
   } catch (error) {
     console.error(`${parsed.file}: ${error.message}`);
     process.exitCode = 2;
@@ -495,7 +496,8 @@ async function main() {
         mutatedMidRun = true;
         break;
       }
-      rows.push(await runCheck(checks[i], liveCwd, state));
+      const c = checks[i];
+      rows.push(await (c.run ? c.run(runCheck, c, liveCwd, state, () => computeWorktreeFingerprint(anchorReal).fingerprint) : runCheck(c, liveCwd, state)));
       if (reposBefore.size > 0 && hasRepoMutation(collectRepoFingerprints())) {
         mutatedMidRun = true;
         break;
@@ -524,17 +526,14 @@ async function main() {
   const ok = verdict === 'VERIFIED';
 
   const summary = {
-    ok,
-    verdict,
-    specHash,
+    ok, verdict, specHash,
     worktreeFingerprint: worktreeAfter.fingerprint,
     worktreeMutated,
     head: worktreeAfter.head,
     root: anchorReal,
     cwd: baseReal,
     requiredIds: checks.map((c) => c.id),
-    total: rows.length,
-    failed: failed.length,
+    total: rows.length, failed: failed.length,
     rows,
   };
 

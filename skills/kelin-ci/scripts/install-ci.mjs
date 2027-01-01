@@ -24,6 +24,9 @@ const vendored = [
   ['map-check.mjs', path.resolve(skillDir, '..', 'kelin-map', 'scripts', 'map-check.mjs')],
   ['fingerprint.mjs', path.resolve(skillDir, '..', 'kelin-review', 'scripts', 'fingerprint.mjs')],
   ['run-acceptance.mjs', path.resolve(skillDir, '..', 'kelin-verify', 'scripts', 'run-acceptance.mjs')],
+  ['control-verify.mjs', path.resolve(skillDir, '..', 'kelin-verify', 'scripts', 'control-verify.mjs')],
+  ['export-assert.mjs', path.resolve(skillDir, '..', 'kelin-guard', 'scripts', 'export-assert.mjs')],
+  ['work-order.mjs', path.resolve(skillDir, '..', 'kelin-mode', 'scripts', 'work-order.mjs')],
   ['guard-check.mjs', path.resolve(skillDir, '..', 'kelin-guard', 'scripts', 'guard-check.mjs')],
   ['ratchet-check.mjs', path.resolve(skillDir, '..', 'kelin-guard', 'scripts', 'ratchet-check.mjs')],
 ];
@@ -48,6 +51,12 @@ for (const [name, source] of vendored) {
     process.exit(2);
   }
   const file = path.join(ciDir, name);
+  if (name === 'control-verify.mjs') {
+    write(file, readFileSync(source, 'utf8')
+      .replace('../../kelin-guard/scripts/export-assert.mjs', './export-assert.mjs')
+      .replace('../../kelin-mode/scripts/work-order.mjs', './work-order.mjs'));
+    continue;
+  }
   if (existsSync(file) && !force) {
     skipped.push(path.relative(repo, file));
     continue;

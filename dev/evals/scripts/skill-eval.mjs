@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 const args = process.argv.slice(2);
+if (['--blind','--blind-sample'].includes(args[0])) (await import('./blind-eval.mjs')).blind(args);
 const rootIndex = args.indexOf('--root');
 const root = path.resolve(rootIndex >= 0 && args[rootIndex + 1] ? args[rootIndex + 1] : process.cwd());
 const skillsDir = path.join(root, 'skills');

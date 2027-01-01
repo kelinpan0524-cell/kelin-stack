@@ -102,6 +102,7 @@ export async function discoverPlugin(zcodeRef) {
   ) {
     return self;
   }
+  if (!zcodeRef) return self;
   const listed = await zcode(zcodeRef, ['plugins', 'list', '--json'], { timeoutMs: 120_000 });
   if (listed.code === 0) {
     try {

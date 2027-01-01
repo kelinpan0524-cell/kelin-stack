@@ -2,6 +2,10 @@
 
 仓内维护专用协议（不随用户插件包分发）。先做 `kelin-agents` 去散文 Step 1–2（删复述、可机器拦截转代码并彻底删双份），仅当仍有成块幸存散文或主力模型换代时启用本协议。
 
+## 可复跑入口
+
+`node dev/evals/scripts/skill-eval.mjs --blind-sample` 串行跑合成三臂；`--blind FILE` 重算受信宿主的确定性探针结果，见[格式与边界](../../docs/bounded-delivery.md)。探针收益不能替代下文的文本质量盲评。
+
 ## 1. 评估对象与适用范围
 
 - **适用对象**：`kelin-stack` 头部长技能、`AGENTS.md`/`REVIEW.md` 规则正文、或跨宿主提示词改动。

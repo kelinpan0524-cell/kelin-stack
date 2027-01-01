@@ -263,7 +263,8 @@ const inspectUntracked = (repoRoot, relFiles) => {
   return { files, binaryFiles, changedLines };
 };
 
-const main = () => {
+const main = async () => {
+  if (process.argv[2] === '--landing') (await import('./landing-preflight.mjs')).landing(process.argv[3]);
   const args = process.argv.slice(2);
   const option = (name, fallback = '') => {
     const idx = args.indexOf(name);

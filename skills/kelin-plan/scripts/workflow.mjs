@@ -47,6 +47,10 @@ const isLikelyFilePath = (token) => {
   return /\.[a-z][a-z0-9]{0,9}$/i.test(norm);
 };
 
+export async function prepareContest(data) {
+  return (await import('./compete.mjs')).prepare(data);
+}
+
 export function isHighRiskPath(filePath) {
   const normalized = String(filePath || '').replace(/\\/g, '/').replace(/^\.\//, '');
   return HIGH_RISK_PATTERNS.some((re) => re.test(normalized));

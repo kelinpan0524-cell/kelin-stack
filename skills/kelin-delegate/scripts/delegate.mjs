@@ -4,7 +4,7 @@
 // 角色记忆存 ~/.kelin/delegate.json；读类角色强制只读沙箱；调用方负责验收。
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { checkWorkflow } from '../../kelin-plan/scripts/workflow.mjs';
+import { checkWorkflow, prepareContest } from '../../kelin-plan/scripts/workflow.mjs';
 import { queryJob, recoverable, releaseStopped, startJob, withForegroundWriter } from './agy-jobs.mjs';
 import { attachReviewPolicy, extractVerdict, loadReviewPolicy } from './review-policy.mjs';
 import { tmpdir } from 'node:os';
@@ -29,7 +29,7 @@ export {
   loadReviewPolicy,
 };
 
-const VALUE_FLAGS = new Set(['--job', '--key', '--set-role', '--stage', '--host', '--runner', '--role', '--workspace', '--prompt', '--session', '--timeout', '--review-policy-ref', '--model', '--reasoning-effort']);
+const VALUE_FLAGS = new Set(['--compete', '--board', '--job', '--key', '--set-role', '--stage', '--host', '--runner', '--role', '--workspace', '--prompt', '--session', '--timeout', '--review-policy-ref', '--model', '--reasoning-effort']);
 const BOOL_FLAGS = new Set(['--confirm-stopped', '--background', '--dry-run', '--scan', '--no-review-policy', '--allow-worktree-review-policy', '--help', '-h']);
 const KNOWN_FLAGS = new Set([...VALUE_FLAGS, ...BOOL_FLAGS]);
 const MAX_OUTPUT_CHARS = 12000;
@@ -190,6 +190,17 @@ async function main() {
 
   const { cmd, values, flags } = parsed;
   const flag = (name) => values[name] ?? null;
+  if (flag('--compete') !== null) {
+    if (cmd !== 'run' || flag('--host') !== 'hermes' || flags.size || Object.keys(values).length !== 2) print({ ok:false });
+    print(await prepareContest(JSON.parse(readFileSync(flag('--compete'),'utf8'))));
+  }
+  if (flag('--board') !== null) {
+    try {
+      if (!['run','status'].includes(cmd) || flag('--host') !== 'hermes' || flags.size || Object.keys(values).some(k => !['--board','--host','--workspace'].includes(k))) throw new Error();
+      const { dispatch } = await import('./batch-dispatch.mjs');
+      print(dispatch(JSON.parse(readFileSync(flag('--board'),'utf8')), path.resolve(flag('--workspace') ?? '.'), cmd === 'status'));
+    } catch { print({ ok:false, action:'stop', error:'Invalid snapshot' }); }
+  }
   if (cmd === 'config') {
     const cfg = loadConfig();
     const setRole = flag('--set-role');

@@ -12,6 +12,10 @@ const hasText = (v) => typeof v === 'string' && v.trim().length > 0;
 const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const ascii = (v) => String(v ?? '').replace(/[^\x20-\x7E]/g, ' ').replace(/[<>`]/g, "'").replace(/\s+/g, ' ').trim().slice(0, 120);
 
+export async function judgeContest(data) {
+  return (await import('./compete-judge.mjs')).judge(data);
+}
+
 export function validateReviewGate(spec) {
   const problems = [];
   const add = (code, detail) => problems.push({ code, detail: ascii(detail) });

@@ -126,6 +126,7 @@ export async function pollChecks({ fetchOnce, max = 1, intervalMs = 0, sleepFn =
 }
 
 const main = async () => {
+  if (process.argv[2] === '--landing') (await import('../../kelin-ship/scripts/landing-preflight.mjs')).landing(process.argv[3]);
   const args = process.argv.slice(2);
   const option = (name, fallback = '') => {
     const index = args.indexOf(name);
