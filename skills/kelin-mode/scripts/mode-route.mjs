@@ -160,7 +160,7 @@ export function routeTask(task, projectRoot = process.cwd(), host = '') {
   if (/(多仓|跨仓|两个仓|共库)/i.test(text)) companions.add('kelin-multirepo');
   if (/(性能|慢|卡顿|耗时|benchmark|压测|延迟)/i.test(text)) companions.add('kelin-benchmark');
   if (mode === 'audit') companions.add('kelin-audit');
-  const isDeepSearchCompanion = isExplicitDeepSearch || /(横评|技术选型|竞品对比)/i.test(text);
+  const isDeepSearchCompanion = isExplicitDeepSearch || /(横评|技术选型|竞品对比|口碑对比|用户口碑|真实口碑|多源对比|多渠道(?:查|对比|分析|摸底)|跨平台(?:查|对比|分析|摸底)|行业趋势|市场趋势|竞品摸底|开源摸底|背调)/i.test(text);
   if (mode === 'investigate') {
     companions.add('kelin-unslop');
     if (isDeepSearchCompanion) companions.add('kelin-deepsearch');

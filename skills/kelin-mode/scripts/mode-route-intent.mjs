@@ -1,4 +1,4 @@
-const writeAction = /^(?:(?:给|为(?!什么|啥)|把|将|对|在)[^不别勿如何怎能，,。！？!?]+?)?(?:修复|修好|修掉|修\s*bug|优化|修改|改(?:一下|好|成|为|掉|个)|帮我改|新增|修一下|实现|改造|重构|迁移|加(?:上|一?个)|写一个|做一?个(?!(?:[^，,。]*?)(?:调研|研究|评估|分析|排查|审查|体检)(?=$|[，,。！!？?；;]))|补(?:上|齐|充)|删(?:除|掉)|升级|替换|(?:implement|build|add|fix|edit|write|refactor|migrate|update|create|change|modify|patch|delete|optimi[sz]e)\b)/i;
+const writeAction = /^(?:(?:给|为(?!什么|啥)|把|将|对|在)[^不别勿如何怎能，,。！？!?]+?)?(?:修复|修好|修掉|修\s*bug|优化|修改|改(?:一下|好|成|为|掉|个)|帮我改|新增|修一下|实现|改造|重构|迁移|加(?:上|一?个)|写一个|做一?个(?!(?:[^，,。：:]*?)(?:调研|研究|评估|分析|排查|审查|体检|背调|摸底|横评)(?=$|[，,。！!？?；;：:]))|补(?:上|齐|充)|删(?:除|掉)|升级|替换|(?:implement|build|add|fix|edit|write|refactor|migrate|update|create|change|modify|patch|delete|optimi[sz]e)\b)/i;
 
 const readOnlyToken = /只读|\bread[- ]?only\b/i;
 const readOnlyProductAttr = /^只读(?:的)?(?:报表|页面|视图|面板|角色|用户|账户|账号|权限|字段|接口|列表|组件|开关|属性|状态|表格|明细|数据|模式开关)|^read[- ]?only\s+(?:users?|roles?|accounts?|reports?|pages?|views?|panels?|dashboards?|widgets?|fields?|apis?|lists?|tables?|components?|permissions?|props?|attributes?)\b/i;
@@ -72,7 +72,7 @@ export function intent(text) {
   const isAudit = /(只审不改|全仓审查|体检报告|\baudit\b|接手体检|哪里最容易出事)/i.test(text)
     || /(?:read[- ]?only\s+(?:code\s+)?review|(?:code\s+)?review\s+only|(?:only|just)\s+(?:do\s+a\s+)?(?:code\s+)?review|\b(?:review|inspect|check)\b.*\b(?:without|no)\s+(?:editing|changing|modifying|writing)\s+(?:code|files))/i.test(text)
     || (/^\s*(?:please\s+)?(?:review|inspect)\b/i.test(text) && !hasWriteIntent);
-  const isExplicitDeepSearch = /(深度调研|多角度调研|全网调研|全面调研|竞品调研|行业调研|\bdeep[- ]?search\b|\bdeep[- ]?research\b)/i.test(text);
+  const isExplicitDeepSearch = /(深度调研|多角度调研|全网调研|全面调研|多渠道调研|跨渠道调研|跨平台调研|竞品调研|行业调研|市场调研|口碑调研|文献调研|论文调研|全网摸底|全景背调|企业背调|公司背调|\bdeep[- ]?search\b|\bdeep[- ]?research\b)/i.test(text);
   const isSetupInquiry = sentences.some((sentence) => setupMention.test(sentence) && setupQuestionTail.test(sentence));
   const isPureQuestion = sentences.length > 0 && sentences.every((s) => inquiryScopeHead.test(stripPolite(s)) || /[？?]$/.test(s.trim()));
   const isInvestigateCue = isExplicitDeepSearch || isSetupInquiry || /(研究|评估|能否|能不能|是否|为什么|如何|怎么|解释|了解一下|想了解|会(?:动|改|修改|影响)(?:什么|哪些)|好不好|行不行|值不值得|适不适合|有没有必要|(?:可以|能|会)[^，,。！？!?]{0,16}吗(?=$|[？?])|\b(?:how|why|research)\b|调研|查一下|查清楚|排查一下|讲讲原理|怎么工作的|怎么跑的|怎么实现的|怎么判定的|为什么这样设计|为啥这么写|为什么这么写|梳理一下|解释一下|对比一下方案|\binvestigat(?:e|ion)\b|\bhow\s+does\b|\bwhy\s+(?:is|was|does|did)\b|\bexplain\b|\btrace\s+(?:how|why|the)\b)/i.test(text);
