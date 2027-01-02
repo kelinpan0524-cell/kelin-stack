@@ -144,6 +144,19 @@ zcode plugins install kelin-stack@kelin-stack-market
 </details>
 
 <details>
+<summary><strong>T3 Code（可选联动）</strong>　多机工作流模板与隔离 Antigravity 插件</summary>
+
+不需要 T3 Code 时可完全跳过；已安装 T3 Code 时可按需接入，将通用工作流模板装到 `~/.t3/workflows/` 并把 `kelin-stack` 同步进 T3 独立 Antigravity Profile（不改写 `settings.json`，随时可 `--uninstall` 干净移除）：
+
+```sh
+./install.sh --host t3code --scope user
+```
+
+`kelin-delegate` 在可写实现阶段支持可选 `--backend t3` 与 `--machine`（读取本机 `~/.kelin/delegate.json` 的阶段分工与主机映射）；只读审查与会诊阶段继续走原有 CLI 只读沙箱。
+
+</details>
+
+<details>
 <summary>只装部分技能、预览变更或卸载</summary>
 
 以 Codex 为例，`--dry-run` 只预览，去掉它才会安装。安装器会补齐依赖。

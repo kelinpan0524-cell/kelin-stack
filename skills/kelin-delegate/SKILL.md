@@ -21,10 +21,14 @@ node "$SKILL_DIR"/scripts/stages.mjs set plan-review --runner codex --model gpt-
 node "$SKILL_DIR"/scripts/stages.mjs set build --runner antigravity --timeout 3600
 node "$SKILL_DIR"/scripts/stages.mjs accept
 node "$SKILL_DIR"/scripts/stages.mjs reset review --host workbuddy
+node "$SKILL_DIR"/scripts/stages.mjs backend t3
+node "$SKILL_DIR"/scripts/stages.mjs machine set workstation --env-id <env-id> --wake-url https://host.tail.ts.net:10000/__wake
+node "$SKILL_DIR"/scripts/stages.mjs machine list
 ```
 
 - 优先级：当次参数 > `--host <codex|antigravity|hermes|workbuddy|zcode>` 宿主设置 > 通用阶段设置 > 旧角色设置 > 默认值（`plan-review`/`review` 默认 Codex，其余由当前助手处理）。
 - 切换助手会清空旧助手专用参数；可写阶段还可选 `zcode`，读类角色禁止 `zcode`；Hermes 手动调用带 `--host hermes`（涉敏业务仓开发不派给 agy）；当前助手自审须另开独立只读子代理。
+- **可选 T3 Code 联动**：可写 `implement` 阶段（`build`/`refine`/`prototype`）可加 `--backend t3`（支持 `codex`/`antigravity`/`hermes`/`pi`，经 `t3 thread start/send --wait --json -` 同步执行并自动跳过 `settings.json` 的 `hiddenModels`，不支持 `--background`），并可配 `--machine <名>` 读取 `~/.kelin/delegate.json` 的 `machines` 映射与私有网 `wakeUrl`（未配置、远端 `environmentId` 或唤醒失败一律 fail-closed，绝不静默回退本机）；可用 `stages.mjs backend [show|cli|t3|reset] [--host HOST]` 切换全局或宿主默认后端，用 `stages.mjs machine <list|set|remove>` 全命令行管理主机映射；所有只读角色（`review`/`critique`/`diagnose`，含 `--session` 与 `--dry-run`）强制拦截 `--backend t3`，继续使用 CLI 只读沙箱。T3 工作流模板与隔离 Antigravity 插件可由 `./install.sh --host t3code --scope user` 按需装卸。
 - 派工主命令：`node "$SKILL_DIR"/scripts/delegate.mjs run --stage <阶段> --workspace "$PWD" --prompt "<任务与边界>"`（先 `--dry-run` 核对）。
 
 ## 角色与向后兼容

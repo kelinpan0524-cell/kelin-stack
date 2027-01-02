@@ -14,6 +14,7 @@ import {
   CODEX_DEFAULT_MODEL, CODEX_DEFAULT_REASONING_EFFORT, configPath, currentHost, defaultCodexEffort, defaultTimeout,
   loadConfig, resolveStage, saveConfig, validateOptions,
 } from './stages.mjs';
+import { resolveMachineEntry, resolveT3Model, runT3, T3_RUNNERS, wakeMachine } from './t3-backend.mjs';
 
 export const RUNNERS = {
   zcode: { bin: 'zcode', session: false },
@@ -29,7 +30,7 @@ export {
   loadReviewPolicy,
 };
 
-const VALUE_FLAGS = new Set(['--job', '--key', '--set-role', '--stage', '--host', '--runner', '--role', '--workspace', '--prompt', '--session', '--timeout', '--review-policy-ref', '--model', '--reasoning-effort']);
+const VALUE_FLAGS = new Set(['--job', '--key', '--set-role', '--stage', '--host', '--runner', '--role', '--workspace', '--prompt', '--session', '--timeout', '--review-policy-ref', '--model', '--reasoning-effort', '--backend', '--machine']);
 const BOOL_FLAGS = new Set(['--confirm-stopped', '--background', '--dry-run', '--scan', '--no-review-policy', '--allow-worktree-review-policy', '--help', '-h']);
 const KNOWN_FLAGS = new Set([...VALUE_FLAGS, ...BOOL_FLAGS]);
 const MAX_OUTPUT_CHARS = 12000;
@@ -213,10 +214,17 @@ async function main() {
 
   if (cmd === 'onboard' && flags.has('--scan')) {
     const detected = Object.entries(RUNNERS).filter(([, r]) => which(r.bin)).map(([name, r]) => ({ runner: name, bin: r.bin }));
-    print({ ok: true, action: 'scan', detected, note: '已安装不等于已认证；未配置角色前 run --role 返回 NEEDS_ROLE_CHOICE' });
+    const t3Available = which('t3');
+    print({
+      ok: true,
+      action: 'scan',
+      detected,
+      ...(t3Available ? { t3_backend: { available: true, bin: 't3', runners: T3_RUNNERS, roles: ['implement'] } } : {}),
+      note: '已安装不等于已认证；未配置角色前 run --role 返回 NEEDS_ROLE_CHOICE',
+    });
   }
 
-  const usage = 'usage: delegate.mjs status [--job ID] | result --job ID | release --job ID --confirm-stopped | resume --job ID --confirm-stopped --prompt TEXT | run [--background] [--key ID] [--stage NAME] [--host HOST] [--runner <zcode|codex|antigravity>] [--role <review|critique|diagnose|implement>] [--workspace DIR] --prompt "..." [--session ID] [--timeout S] [--model M] [--reasoning-effort E] [--review-policy-ref REF] [--allow-worktree-review-policy] [--no-review-policy] [--dry-run] | config --set-role role=<runner|host|a,b> | onboard --scan';
+  const usage = 'usage: delegate.mjs status [--job ID] | result --job ID | release --job ID --confirm-stopped | resume --job ID --confirm-stopped --prompt TEXT | run [--background] [--key ID] [--stage NAME] [--host HOST] [--runner <zcode|codex|antigravity|hermes|pi>] [--backend <cli|t3>] [--machine NAME] [--role <review|critique|diagnose|implement>] [--workspace DIR] --prompt "..." [--session ID] [--timeout S] [--model M] [--reasoning-effort E] [--review-policy-ref REF] [--allow-worktree-review-policy] [--no-review-policy] [--dry-run] | config --set-role role=<runner|host|a,b> | onboard --scan';
   const workspace = path.resolve(flag('--workspace') ?? process.cwd());
   if (cmd === 'release') print(releaseStopped(workspace, flag('--job'), flags.has('--confirm-stopped') && !flags.has('--dry-run')));
   if (cmd === 'status' || cmd === 'result') print(queryJob(workspace, flag('--job'), cmd === 'result'));
@@ -225,7 +233,7 @@ async function main() {
   const background = cmd === 'resume' || flags.has('--background');
   if (cmd === 'resume') {
     const old = recoverable(workspace, previous, flags.has('--confirm-stopped'), flag('--prompt'));
-    for (const name of ['role', 'stage', 'runner', 'session', 'model', 'reasoning-effort', 'key']) {
+    for (const name of ['role', 'stage', 'runner', 'session', 'model', 'reasoning-effort', 'key', 'backend', 'machine']) {
       if (flag('--' + name) !== null) throw new Error('Cannot change job identity on resume');
     }
     Object.assign(values, { '--role': old.role, '--stage': old.stage, '--runner': 'antigravity',
@@ -241,6 +249,8 @@ async function main() {
   if (flag('--model') !== null) overrides.model = flag('--model');
   if (flag('--reasoning-effort') !== null) overrides.reasoning_effort = flag('--reasoning-effort');
   if (flag('--timeout') !== null) overrides.timeout_sec = Number(flag('--timeout'));
+  if (flag('--backend') !== null) overrides.backend = flag('--backend');
+  if (flag('--machine') !== null) overrides.machine = flag('--machine');
   const assignment = stage !== null ? resolveStage(cfg, stage, host, overrides) : null;
   const role = flag('--role') ?? assignment?.role ?? 'implement';
   if (assignment && assignment.role !== role) print({ ok: false, error: '--role conflicts with --stage' });
@@ -263,23 +273,59 @@ async function main() {
   if (pick === 'host') {
     print({ ok: false, status: 'USE_HOST', role, stage, hint: role === 'critique' ? '请另开独立只读子代理复审。' : '由当前宿主执行。' });
   }
+  const inheritedBackend = role === 'implement' && pick !== 'zcode' ? (cfg.hosts?.[host]?.backend ?? cfg.backend) : undefined;
+  const backend = assignment
+    ? (assignment.backend ?? 'cli')
+    : (overrides.backend ?? inheritedBackend ?? 'cli');
+  const machine = assignment ? assignment.machine : (overrides.machine ?? undefined);
+  if (backend === 't3' && role !== 'implement') {
+    print({ ok: false, error: 't3 backend cannot enforce read-only sandbox; use cli backend for read-only roles' });
+  }
+  if (background && backend === 't3') throw new Error('--background is not supported with --backend t3');
   if (background && pick !== 'antigravity') throw new Error('--background requires antigravity');
   if (background && !prompt?.trim()) throw new Error('A background job requires --prompt');
-  const opts = assignment ?? overrides;
+  const opts = { ...(assignment ?? overrides), backend, ...(machine !== undefined ? { machine } : {}) };
   validateOptions(pick, role, opts);
   const timeoutSec = opts.timeout_sec ?? defaultTimeout(pick, role);
   const timeoutMs = Math.trunc(timeoutSec * 1000);
-  const model = opts.model ?? (pick === 'codex' ? CODEX_DEFAULT_MODEL : undefined);
+  let resolvedMachine = null;
+  if (machine) {
+    resolvedMachine = resolveMachineEntry(machine, cfg);
+    if (!resolvedMachine.ok) print({ ok: false, status: 'ERROR', error: resolvedMachine.error });
+    if (resolvedMachine.environmentId && !resolvedMachine.local) {
+      print({
+        ok: false,
+        status: 'ERROR',
+        error: `Remote machine "${machine}" (environmentId=${resolvedMachine.environmentId}) cannot execute via local "t3 thread"; use the kelin-orchestrate T3 workflow with targetEnvironment="${machine}" instead (refusing silent local fallback).`,
+      });
+    }
+  }
+  const model = backend === 't3'
+    ? (resolveT3Model(pick, opts.model, resolvedMachine?.baseDir) ?? (pick === 'codex' ? CODEX_DEFAULT_MODEL : undefined))
+    : (opts.model ?? (pick === 'codex' ? CODEX_DEFAULT_MODEL : undefined));
   const effort = opts.reasoning_effort ?? (pick === 'codex' ? defaultCodexEffort(stage, role) : undefined);
-  const execution = { stage: stage ?? undefined, model, reasoning_effort: effort, timeout_sec: timeoutSec };
-  if (pick === 'codex' && (!prompt || prompt === '-')) {
+  const execution = {
+    stage: stage ?? undefined,
+    ...(backend !== 'cli' ? { backend } : {}),
+    ...(machine ? { machine } : {}),
+    model,
+    reasoning_effort: effort,
+    timeout_sec: timeoutSec,
+  };
+  if (backend === 'cli' && pick === 'codex' && (!prompt || prompt === '-')) {
     print({ ok: false, error: 'codex requires a non-empty --prompt other than "-"' });
   }
-  const bin = RUNNERS[pick].bin;
-  if (!which(bin)) print({ ok: false, error: `runner not installed: ${bin} (${pick})` });
+  if (backend === 't3' && !prompt?.trim()) {
+    print({ ok: false, error: 't3 backend requires a non-empty --prompt' });
+  }
+  if (backend === 't3' && !session && !model) {
+    print({ ok: false, error: `t3 thread start requires --model alongside --provider ${pick}; pass --model <slug> or refresh T3 provider cache` });
+  }
+  const bin = backend === 't3' ? 't3' : RUNNERS[pick].bin;
+  if (!which(bin)) print({ ok: false, error: backend === 't3' ? 't3 CLI not installed (required for --backend t3)' : `runner not installed: ${bin} (${pick})` });
 
   const notes = [];
-  if (pick === 'antigravity' && ROLES[role] === 'write') notes.push('agy 写模式用 --mode accept-edits：自动接受文件编辑，命令执行仍可能被无头权限拒绝');
+  if (backend === 'cli' && pick === 'antigravity' && ROLES[role] === 'write') notes.push('agy 写模式用 --mode accept-edits：自动接受文件编辑，命令执行仍可能被无头权限拒绝');
   if (rest.length) notes.push(`本角色还配置了其他 runner：${rest.join(',')}；本次用第一个，会诊请分别 --runner 调用`);
 
   const isReview = role === 'review' || role === 'critique';
@@ -309,6 +355,7 @@ async function main() {
   }
 
   const policyInfo = isReview ? { review_policy_injected: reviewPolicyInjected, review_policy_source: reviewPolicySource } : {};
+  const wakeInfo = resolvedMachine?.wake ? { wake_url: resolvedMachine.wake.sanitizedUrl } : {};
   if (dryRun) {
     print({
       ok: true,
@@ -316,8 +363,9 @@ async function main() {
       runner: pick,
       role,
       workspace,
-      sandbox: sandboxFor(role, pick),
+      sandbox: backend === 't3' ? ['t3-thread'] : sandboxFor(role, pick),
       ...execution,
+      ...wakeInfo,
       session: session ?? null,
       ...policyInfo,
       notes,
@@ -328,12 +376,18 @@ async function main() {
     print(await startJob({ workspace, stage, role, prompt: effectivePrompt, session, model, effort,
       timeoutSec, previous, key: flag('--key') }));
   }
+  if (backend === 't3' && resolvedMachine?.wake) {
+    const wakeRes = await wakeMachine(resolvedMachine);
+    if (!wakeRes.ok) print({ ok: false, status: 'ERROR', error: wakeRes.error });
+  }
   const started = Date.now();
-  const invoke = () => pick === 'codex'
-    ? runCodex({ workspace, prompt: effectivePrompt, session, role, stage, timeoutMs, bin, model, reasoningEffort: effort })
-    : pick === 'antigravity'
-      ? runAntigravity({ workspace, prompt: effectivePrompt, session, role, timeoutSec, timeoutMs, bin, model, effort })
-      : runZcode({ workspace, prompt: effectivePrompt, bin, timeoutMs });
+  const invoke = () => backend === 't3'
+    ? runT3({ workspace, prompt: effectivePrompt, session, runner: pick, timeoutMs, bin, model, effort, baseDir: resolvedMachine?.baseDir })
+    : pick === 'codex'
+      ? runCodex({ workspace, prompt: effectivePrompt, session, role, stage, timeoutMs, bin, model, reasoningEffort: effort })
+      : pick === 'antigravity'
+        ? runAntigravity({ workspace, prompt: effectivePrompt, session, role, timeoutSec, timeoutMs, bin, model, effort })
+        : runZcode({ workspace, prompt: effectivePrompt, bin, timeoutMs });
 
   const result = role === 'implement' ? withForegroundWriter(workspace, pick, invoke) : invoke();
   if (result.status === 'BUSY') print(result);
@@ -349,10 +403,11 @@ async function main() {
     runner: pick,
     role,
     ...execution,
+    ...wakeInfo,
     ...policyInfo,
     ...(reviewVerdict !== undefined ? { verdict: reviewVerdict } : {}),
     session_id: result.session,
-    resumable: RUNNERS[pick].session && Boolean(result.session),
+    resumable: backend === 't3' ? Boolean(result.session) : (RUNNERS[pick].session && Boolean(result.session)),
     exit_code: result.code,
     timed_out: result.timedOut || undefined,
     signal: result.signal || undefined,
