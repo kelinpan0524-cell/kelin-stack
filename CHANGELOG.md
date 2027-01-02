@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.38.0 - 2027-01-02
+
+- 58866f4 feat: add pluggable T3 Code integration, workflows, and CLI management (#56)
+- bf03dfb [Antigravity] feat(deepsearch): upgrade to multi-channel capability discovery, tiered evidence, and broader routing (#55)
 # 0.37.0（2027-01-01）
 
 新增 **5 个静音专职技能（全部标注为 static-only、零增加开场常驻上下文）**，并原地增强 `kelin-review` 与 `kelin-plan`（升级至 **36 技能 = 4 常驻核心入口 + 32 静音专职**，4 核心入口描述与常驻名额严格不变）：
