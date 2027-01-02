@@ -5,9 +5,12 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { T3_RUNNERS } from './t3-backend.mjs';
 
 export const CODEX_DEFAULT_MODEL = 'gpt-6.3-astra';
 export const CODEX_DEFAULT_REASONING_EFFORT = 'high';
+export const BACKENDS = ['cli', 't3'];
+const MACHINE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const CODEX_STAGE_EFFORTS = { 'plan-review': 'high', review: 'xhigh' };
 const CODEX_ROLE_EFFORTS = { review: 'xhigh', critique: 'high', diagnose: 'high', implement: 'high' };
 export const configPath = path.join(homedir(), '.kelin', 'delegate.json');
@@ -41,9 +44,14 @@ export function loadConfig() {
   if (!file.isFile()) throw new Error('Expected a regular delegate.json');
   let cfg;
   try { cfg = JSON.parse(readFileSync(configPath, 'utf8')); } catch { throw new Error('Cannot read delegate.json as JSON'); }
-  if (!isObject(cfg) || ['roles', 'stages', 'hosts'].some(k => k in cfg && !isObject(cfg[k]))) throw new Error('Invalid delegate.json');
+  if (!isObject(cfg) || ['roles', 'stages', 'hosts', 'machines'].some(k => k in cfg && !isObject(cfg[k]))) throw new Error('Invalid delegate.json');
+  if ('backend' in cfg && !BACKENDS.includes(cfg.backend)) throw new Error('Invalid backend in delegate.json');
   for (const profile of Object.values(cfg.hosts || {})) {
     if (!isObject(profile) || ('stages' in profile && !isObject(profile.stages))) throw new Error('Invalid host settings');
+    if ('backend' in profile && !BACKENDS.includes(profile.backend)) throw new Error('Invalid host backend');
+  }
+  for (const [name, entry] of Object.entries(cfg.machines || {})) {
+    if (!MACHINE_NAME_RE.test(name) || !isObject(entry)) throw new Error('Invalid machine entry: ' + name);
   }
   cfg.roles ??= {};
   return cfg;
@@ -67,11 +75,24 @@ export function defaultCodexEffort(stage, role) {
   return CODEX_DEFAULT_REASONING_EFFORT;
 }
 
-export function validateOptions(runner, role, { model, reasoning_effort: effort, timeout_sec: timeout }) {
-  if (!['codex', 'antigravity', 'host', 'zcode'].includes(runner)) throw new Error('Unknown runner: ' + runner);
-  if (runner === 'zcode' && role !== 'implement') throw new Error('zcode cannot enforce read-only review');
+export function validateOptions(runner, role, { model, reasoning_effort: effort, timeout_sec: timeout, backend, machine }) {
+  const effectiveBackend = backend ?? 'cli';
+  if (!BACKENDS.includes(effectiveBackend)) throw new Error('Unknown backend: ' + effectiveBackend);
+  if (effectiveBackend === 't3') {
+    if (role !== 'implement') throw new Error('t3 backend cannot enforce read-only sandbox; use cli backend for read-only roles');
+    if (runner === 'host' || runner === 'zcode') throw new Error(`${runner} runner is not supported with backend t3`);
+    if (!T3_RUNNERS.includes(runner)) throw new Error('Unknown runner for t3 backend: ' + runner);
+  } else {
+    if (['hermes', 'pi'].includes(runner)) throw new Error(`Runner ${runner} requires --backend t3 (implement stages only)`);
+    if (!['codex', 'antigravity', 'host', 'zcode'].includes(runner)) throw new Error('Unknown runner: ' + runner);
+    if (runner === 'zcode' && role !== 'implement') throw new Error('zcode cannot enforce read-only review');
+  }
   if (runner === 'host' || runner === 'zcode') {
     if (model != null || effort != null || (runner === 'host' && timeout != null)) throw new Error('Unsupported override for ' + runner);
+  }
+  if (machine != null) {
+    if (typeof machine !== 'string' || !MACHINE_NAME_RE.test(machine)) throw new Error('Invalid --machine');
+    if (effectiveBackend !== 't3') throw new Error('--machine requires --backend t3');
   }
   if (model != null && (typeof model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(model))) throw new Error('Invalid --model');
   if (effort != null && !['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(effort)) throw new Error('Invalid --reasoning-effort');
@@ -79,7 +100,12 @@ export function validateOptions(runner, role, { model, reasoning_effort: effort,
   if (timeout != null && (!Number.isFinite(timeout) || timeout < 0.001 || timeout > 2147453)) throw new Error('Invalid --timeout');
 }
 
-function settings(cfg, stage, host) {
+function inheritedBackendFor(cfg, stage, host) {
+  const role = stageRoles[stage];
+  return role === 'implement' ? (cfg.hosts?.[host]?.backend ?? cfg.backend) : undefined;
+}
+
+function rawSettings(cfg, stage, host) {
   if (!Object.hasOwn(stageRoles, stage)) throw new Error('Unknown stage: ' + stage);
   const saved = cfg.hosts?.[host]?.stages?.[stage] ?? cfg.stages?.[stage];
   if (saved !== undefined) {
@@ -87,23 +113,50 @@ function settings(cfg, stage, host) {
     return saved;
   }
   const legacy = legacyRoles[stage] && cfg.roles?.[legacyRoles[stage]];
-  return { runner: (Array.isArray(legacy) ? legacy[0] : legacy) || (['plan-review', 'review'].includes(stage) ? 'codex' : 'host') };
+  const runner = (Array.isArray(legacy) ? legacy[0] : legacy) || (['plan-review', 'review'].includes(stage) ? 'codex' : 'host');
+  return { runner };
 }
 
-function update(previous, patch) {
-  const base = patch.runner && patch.runner !== previous.runner ? {} : previous;
-  return { ...base, ...patch };
+function effectiveBackendFor(opts, cfg, stage, host) {
+  if (opts.backend !== undefined) return opts.backend;
+  if (stageRoles[stage] === 'implement' && opts.runner !== 'host' && opts.runner !== 'zcode') {
+    return inheritedBackendFor(cfg, stage, host) ?? 'cli';
+  }
+  return 'cli';
+}
+
+function update(previous, patch, keepExplicitCli = false) {
+  const runnerChanged = patch.runner && patch.runner !== previous.runner;
+  const nextRunner = patch.runner ?? previous.runner;
+  const base = runnerChanged
+    ? (nextRunner !== 'host' && nextRunner !== 'zcode'
+      ? {
+          ...(previous.backend ? { backend: previous.backend } : {}),
+          ...(previous.machine ? { machine: previous.machine } : {}),
+        }
+      : {})
+    : previous;
+  const next = { ...base, ...patch };
+  if (next.backend === 'cli') {
+    if (patch.machine === undefined) delete next.machine;
+    if (!keepExplicitCli) delete next.backend;
+  }
+  return next;
 }
 
 export function resolveStage(cfg, stage, host = currentHost(), overrides = {}) {
-  const opts = update(settings(cfg, stage, host), overrides);
+  const merged = update(rawSettings(cfg, stage, host), overrides, true);
   const role = stageRoles[stage];
-  const runner = opts.runner;
+  const runner = merged.runner;
+  const backend = effectiveBackendFor(merged, cfg, stage, host);
+  const opts = { ...merged, backend };
   validateOptions(runner, role, opts);
   const result = { stage, role, runner };
+  if (backend !== 'cli') result.backend = backend;
+  if (opts.machine) result.machine = opts.machine;
   if (runner !== 'host') {
     result.timeout_sec = opts.timeout_sec ?? defaultTimeout(runner, role);
-    if (runner === 'codex' || opts.model) result.model = opts.model ?? CODEX_DEFAULT_MODEL;
+    if (opts.model || (runner === 'codex' && backend !== 't3')) result.model = opts.model ?? CODEX_DEFAULT_MODEL;
     if (runner === 'codex' || opts.reasoning_effort) result.reasoning_effort = opts.reasoning_effort ?? defaultCodexEffort(stage, role);
   }
   return result;
@@ -129,7 +182,7 @@ export function stageContext(phase, explicitHost) {
 }
 
 function main() {
-  const names = ['host', 'runner', 'model', 'reasoning-effort', 'timeout'];
+  const names = ['host', 'runner', 'model', 'reasoning-effort', 'timeout', 'backend', 'machine'];
   const { values, positionals: [action = 'show', stage, extra] } = parseArgs({
     allowPositionals: true, options: Object.fromEntries(names.map(k => [k, { type: 'string' }])),
   });
@@ -142,14 +195,20 @@ function main() {
   if ('model' in values) patch.model = values.model;
   if ('reasoning-effort' in values) patch.reasoning_effort = values['reasoning-effort'];
   if ('timeout' in values) patch.timeout_sec = Number(values.timeout);
+  if ('backend' in values) patch.backend = values.backend;
+  if ('machine' in values) patch.machine = values.machine;
   const editing = ['set', 'reset'].includes(action);
   if (extra || (editing ? !Object.hasOwn(stageRoles, stage) : stage || !['accept', 'show'].includes(action))
       || (action === 'set') !== Boolean(Object.keys(patch).length)) {
-    throw new Error('Use show | accept | set STAGE [--runner NAME] [--model ID] [--reasoning-effort LEVEL] [--timeout SEC] | reset STAGE [--host HOST]');
+    throw new Error('Use show | accept | set STAGE [--runner NAME] [--backend cli|t3] [--machine NAME] [--model ID] [--reasoning-effort LEVEL] [--timeout SEC] | reset STAGE [--host HOST]');
   }
   if (action === 'set') {
-    const chosen = update(settings(cfg, stage, scope), patch);
-    validateOptions(chosen.runner, stageRoles[stage], chosen);
+    const keepExplicitCli = scope
+      ? inheritedBackendFor(cfg, stage, scope) === 't3'
+      : (cfg.backend === 't3' || Object.values(cfg.hosts || {}).some((p) => p?.backend === 't3'));
+    const chosen = update(rawSettings(cfg, stage, scope), patch, keepExplicitCli);
+    const effectiveBackend = effectiveBackendFor(chosen, cfg, stage, scope);
+    validateOptions(chosen.runner, stageRoles[stage], { ...chosen, backend: effectiveBackend });
     (target.stages ??= {})[stage] = chosen;
   } else if (action === 'reset') {
     if (target.stages) delete target.stages[stage];
