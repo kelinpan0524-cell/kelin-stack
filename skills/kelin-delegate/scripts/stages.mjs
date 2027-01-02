@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { T3_RUNNERS } from './t3-backend.mjs';
+import { resolveMachineEntry, T3_RUNNERS, validateWakeUrl } from './t3-backend.mjs';
 
 export const CODEX_DEFAULT_MODEL = 'gpt-6.3-astra';
 export const CODEX_DEFAULT_REASONING_EFFORT = 'high';
@@ -182,13 +182,154 @@ export function stageContext(phase, explicitHost) {
 }
 
 function main() {
-  const names = ['host', 'runner', 'model', 'reasoning-effort', 'timeout', 'backend', 'machine'];
-  const { values, positionals: [action = 'show', stage, extra] } = parseArgs({
-    allowPositionals: true, options: Object.fromEntries(names.map(k => [k, { type: 'string' }])),
+  const stringNames = ['host', 'runner', 'model', 'reasoning-effort', 'timeout', 'backend', 'machine', 'env-id', 'wake-url', 'wake-timeout', 'base-dir'];
+  const boolNames = ['local', 'remote', 'clear-wake-url', 'clear-base-dir'];
+  const stageFlags = ['runner', 'model', 'reasoning-effort', 'timeout', 'backend', 'machine'];
+  const machineFlags = ['env-id', 'wake-url', 'wake-timeout', 'base-dir', 'local', 'remote', 'clear-wake-url', 'clear-base-dir'];
+  const options = {
+    ...Object.fromEntries(stringNames.map(k => [k, { type: 'string' }])),
+    ...Object.fromEntries(boolNames.map(k => [k, { type: 'boolean' }])),
+  };
+  const { values, positionals: [action = 'show', arg1, arg2, extra] } = parseArgs({
+    allowPositionals: true, options,
   });
+  const hasAny = (list) => list.some(k => k in values);
   const scope = values.host;
   if (scope !== undefined && !hosts.includes(scope)) throw new Error('Unknown --host');
   const cfg = loadConfig();
+
+  if (action === 'machine') {
+    const sub = arg1 ?? 'list';
+    const name = arg2;
+    if (extra || scope !== undefined || hasAny(stageFlags)) {
+      throw new Error('Use machine list | machine set NAME [--env-id ID] [--local|--remote] [--wake-url URL|--clear-wake-url] [--wake-timeout SEC] [--base-dir DIR|--clear-base-dir] | machine remove NAME');
+    }
+    if (sub === 'list') {
+      if (name !== undefined || hasAny(machineFlags)) {
+        throw new Error('Use machine list (no extra arguments or flags)');
+      }
+      console.log(JSON.stringify({ ok: true, action: 'machine:list', machines: cfg.machines ?? {} }, null, 2));
+      return;
+    }
+    if (sub === 'remove') {
+      if (!name || !MACHINE_NAME_RE.test(name) || hasAny(machineFlags)) {
+        throw new Error('Use machine remove NAME');
+      }
+      if (!cfg.machines || !Object.hasOwn(cfg.machines, name)) {
+        throw new Error('Unknown machine: ' + name);
+      }
+      const refs = [];
+      for (const [st, entry] of Object.entries(cfg.stages || {})) {
+        if (entry?.machine === name) refs.push(st);
+      }
+      for (const [h, profile] of Object.entries(cfg.hosts || {})) {
+        for (const [st, entry] of Object.entries(profile?.stages || {})) {
+          if (entry?.machine === name) refs.push(`${h}:${st}`);
+        }
+      }
+      if (refs.length > 0) {
+        throw new Error(`Machine "${name}" is still referenced by stage(s): ${refs.join(', ')}; update or reset those stages first`);
+      }
+      delete cfg.machines[name];
+      if (Object.keys(cfg.machines).length === 0) delete cfg.machines;
+      saveConfig(cfg);
+      console.log(JSON.stringify({ ok: true, action: 'machine:remove', machine: name, machines: cfg.machines ?? {} }, null, 2));
+      return;
+    }
+    if (sub === 'set') {
+      if (!name || !MACHINE_NAME_RE.test(name) || !hasAny(machineFlags)) {
+        throw new Error('Use machine set NAME [--env-id ID] [--local|--remote] [--wake-url URL|--clear-wake-url] [--wake-timeout SEC] [--base-dir DIR|--clear-base-dir]');
+      }
+      if (values.local && values.remote) throw new Error('Cannot combine --local and --remote');
+      if ('wake-url' in values && values['clear-wake-url']) throw new Error('Cannot combine --wake-url and --clear-wake-url');
+      if ('wake-timeout' in values && values['clear-wake-url']) throw new Error('Cannot combine --wake-timeout and --clear-wake-url');
+      if ('base-dir' in values && values['clear-base-dir']) throw new Error('Cannot combine --base-dir and --clear-base-dir');
+      const entry = { ...(cfg.machines?.[name] ?? {}) };
+      if ('env-id' in values) {
+        const val = values['env-id'].trim();
+        if (!val || /[\r\n\0]/.test(val)) throw new Error('Invalid --env-id');
+        entry.environmentId = val;
+      }
+      if (values.local) entry.local = true;
+      if (values.remote) delete entry.local;
+      if ('wake-url' in values) {
+        validateWakeUrl(values['wake-url']);
+        entry.wakeUrl = values['wake-url'].trim();
+      }
+      if (values['clear-wake-url']) {
+        delete entry.wakeUrl;
+        delete entry.wakeTimeoutSec;
+      }
+      if ('wake-timeout' in values) {
+        const n = Number(values['wake-timeout']);
+        if (!Number.isFinite(n) || n < 1 || n > 120) throw new Error('Invalid --wake-timeout (expected 1..120)');
+        entry.wakeTimeoutSec = n;
+      }
+      if ('base-dir' in values) {
+        const val = values['base-dir'].trim();
+        if (!val || /[\r\n\0]/.test(val)) throw new Error('Invalid --base-dir');
+        entry.baseDir = val;
+      }
+      if (values['clear-base-dir']) delete entry.baseDir;
+      if (values.remote && !entry.environmentId) {
+        throw new Error(`Machine "${name}" with --remote requires --env-id (or an existing environmentId) so remote targets cannot silently fall back to local execution`);
+      }
+      if (!entry.environmentId && entry.local !== true && !entry.wakeUrl && !entry.baseDir) {
+        throw new Error(`Machine "${name}" must configure at least one of --env-id, --local, --wake-url, or --base-dir`);
+      }
+      const checked = resolveMachineEntry(name, { machines: { [name]: entry } });
+      if (!checked.ok) throw new Error(checked.error);
+      (cfg.machines ??= {})[name] = entry;
+      saveConfig(cfg);
+      console.log(JSON.stringify({ ok: true, action: 'machine:set', machine: name, entry, machines: cfg.machines }, null, 2));
+      return;
+    }
+    throw new Error('Use machine list | machine set NAME [...] | machine remove NAME');
+  }
+
+  if (action === 'backend') {
+    const mode = arg1 ?? 'show';
+    if (arg2 !== undefined || extra || hasAny(stageFlags) || hasAny(machineFlags) || !['show', 'cli', 't3', 'reset'].includes(mode)) {
+      throw new Error('Use backend [show|cli|t3|reset] [--host HOST]');
+    }
+    const host = scope || currentHost();
+    if (mode === 'show') {
+      const effective = cfg.hosts?.[host]?.backend ?? cfg.backend ?? 'cli';
+      console.log(JSON.stringify({
+        ok: true,
+        action: 'backend:show',
+        host,
+        backend: effective,
+        globalBackend: cfg.backend ?? 'cli',
+        ...(host && cfg.hosts?.[host]?.backend ? { hostBackend: cfg.hosts[host].backend } : {}),
+      }, null, 2));
+      return;
+    }
+    const target = scope ? ((cfg.hosts ??= {})[scope] ??= {}) : cfg;
+    if (mode === 't3') {
+      target.backend = 't3';
+    } else if (mode === 'cli') {
+      if (scope) target.backend = 'cli';
+      else delete target.backend;
+    } else {
+      delete target.backend;
+    }
+    if (scope && Object.keys(target).length === 0) {
+      delete cfg.hosts[scope];
+      if (Object.keys(cfg.hosts).length === 0) delete cfg.hosts;
+    }
+    const checkHosts = new Set(['', host, ...Object.keys(cfg.hosts || {})]);
+    for (const h of checkHosts) {
+      for (const k of Object.keys(stageRoles)) resolveStage(cfg, k, h);
+    }
+    const stages = Object.fromEntries(Object.keys(stageRoles).map(k => [k, resolveStage(cfg, k, host)]));
+    saveConfig(cfg);
+    const effective = cfg.hosts?.[host]?.backend ?? cfg.backend ?? 'cli';
+    console.log(JSON.stringify({ ok: true, action: `backend:${mode}`, host, backend: effective, askStagePreferences: shouldAsk(cfg, host), stages }, null, 2));
+    return;
+  }
+
+  const stage = arg1;
   const target = scope ? ((cfg.hosts ??= {})[scope] ??= {}) : cfg;
   const patch = {};
   if ('runner' in values) patch.runner = values.runner;
@@ -198,9 +339,10 @@ function main() {
   if ('backend' in values) patch.backend = values.backend;
   if ('machine' in values) patch.machine = values.machine;
   const editing = ['set', 'reset'].includes(action);
-  if (extra || (editing ? !Object.hasOwn(stageRoles, stage) : stage || !['accept', 'show'].includes(action))
+  if (arg2 !== undefined || extra || hasAny(machineFlags)
+      || (editing ? !Object.hasOwn(stageRoles, stage) : stage || !['accept', 'show'].includes(action))
       || (action === 'set') !== Boolean(Object.keys(patch).length)) {
-    throw new Error('Use show | accept | set STAGE [--runner NAME] [--backend cli|t3] [--machine NAME] [--model ID] [--reasoning-effort LEVEL] [--timeout SEC] | reset STAGE [--host HOST]');
+    throw new Error('Use show | accept | set STAGE [--runner NAME] [--backend cli|t3] [--machine NAME] [--model ID] [--reasoning-effort LEVEL] [--timeout SEC] | reset STAGE [--host HOST] | backend [show|cli|t3|reset] [--host HOST] | machine <list|set|remove> ...');
   }
   if (action === 'set') {
     const keepExplicitCli = scope
@@ -208,14 +350,26 @@ function main() {
       : (cfg.backend === 't3' || Object.values(cfg.hosts || {}).some((p) => p?.backend === 't3'));
     const chosen = update(rawSettings(cfg, stage, scope), patch, keepExplicitCli);
     const effectiveBackend = effectiveBackendFor(chosen, cfg, stage, scope);
+    if (effectiveBackend === 't3' && chosen.backend === undefined && (['hermes', 'pi'].includes(chosen.runner) || chosen.machine !== undefined)) {
+      chosen.backend = 't3';
+    }
     validateOptions(chosen.runner, stageRoles[stage], { ...chosen, backend: effectiveBackend });
     (target.stages ??= {})[stage] = chosen;
   } else if (action === 'reset') {
-    if (target.stages) delete target.stages[stage];
+    if (target.stages) {
+      delete target.stages[stage];
+      if (Object.keys(target.stages).length === 0) delete target.stages;
+    }
   } else if (action === 'accept') {
     target[scope ? 'confirmed' : 'stagePreferencesConfirmed'] = true;
   }
   const host = scope || currentHost();
+  if (action !== 'show') {
+    const checkHosts = new Set(['', host, ...Object.keys(cfg.hosts || {})]);
+    for (const h of checkHosts) {
+      for (const k of Object.keys(stageRoles)) resolveStage(cfg, k, h);
+    }
+  }
   const stages = Object.fromEntries(Object.keys(stageRoles).map(k => [k, resolveStage(cfg, k, host)]));
   if (action !== 'show') saveConfig(cfg);
   console.log(JSON.stringify({ ok: true, action, host, askStagePreferences: shouldAsk(cfg, host), stages }, null, 2));

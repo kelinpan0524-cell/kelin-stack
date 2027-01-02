@@ -373,21 +373,126 @@ test('stages.mjs validates backend t3 (implement-only) and leaves default CLI sh
     assert.equal(cliWithMachine.status, 1, `expected reject when --machine passed to CLI stage: ${cliWithMachine.stdout}`);
     assert.match(cliWithMachine.stdout, /--machine requires --backend t3/);
 
-    // R3 regression: inherited global backend:"t3" + saved machine must survive switching --runner on the same stage
+    // R3 regression: inherited global backend:"t3" + saved machine (even without explicit stage backend) survives switching --runner
     await writeFile(path.join(dir, '.kelin', 'delegate.json'), JSON.stringify({
       backend: 't3',
       roles: {},
+      stages: { build: { runner: 'antigravity', machine: 'remoteBox' } },
       machines: { remoteBox: { environmentId: 'env-remote-1' } },
     }));
-    const saveInheritedMachine = spawnSync(process.execPath, [
-      stagesScript, 'set', 'build', '--runner', 'antigravity', '--machine', 'remoteBox',
-    ], { env: { ...stubEnv, KELIN_HOST: 'codex' }, encoding: 'utf8' });
-    assert.equal(saveInheritedMachine.status, 0, saveInheritedMachine.stdout + saveInheritedMachine.stderr);
     const switchRunnerKeepMachine = spawnSync(process.execPath, [
       delegateScript, 'run', '--stage', 'build', '--runner', 'codex', '--dry-run', '--workspace', workRepo, '--prompt', 'switch',
     ], { env: { ...stubEnv, KELIN_HOST: 'codex', T3CODE_HOME: t3StubHome }, encoding: 'utf8' });
     assert.equal(switchRunnerKeepMachine.status, 1, `expected remote machine kept and rejected: ${switchRunnerKeepMachine.stdout}`);
     assert.match(switchRunnerKeepMachine.stdout, /refusing silent local fallback/i);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('stages.mjs backend and machine CLI subcommands manage global/host defaults and machine inventory safely', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'kelin-t3-cli-mgmt-'));
+  try {
+    const env = { ...process.env, HOME: dir };
+    for (const k of [
+      'HERMES_PLUGIN_ROOT', 'HERMES_SESSION_ID', 'KELIN_HOST',
+      'CODEX_THREAD_ID', 'PLUGIN_ROOT', 'ZCODE_PLUGIN_ROOT',
+      'CODEBUDDY_PLUGIN_ROOT', 'WORKBUDDY_PLUGIN_ROOT',
+    ]) delete env[k];
+    const runStages = (args, expectStatus = 0) => {
+      const r = spawnSync(process.execPath, [stagesScript, ...args], { env, encoding: 'utf8' });
+      assert.equal(r.status, expectStatus, `stages ${args.join(' ')} -> ${r.stdout}${r.stderr}`);
+      return JSON.parse(r.stdout);
+    };
+
+    // Initial backend & machines
+    assert.equal(runStages(['backend', 'show']).backend, 'cli');
+    assert.deepEqual(runStages(['machine', 'list']).machines, {});
+
+    // Machine set rejects public wakeUrl, invalid name, conflicting flags, and empty entries
+    assert.match(runStages(['machine', 'set', 'badBox', '--wake-url', 'https://example.com/__wake'], 1).error, /wakeUrl hostname/);
+    assert.match(runStages(['machine', 'set', '../evil', '--local'], 1).error, /Use machine set/);
+    assert.match(runStages(['machine', 'set', 'box', '--local', '--remote'], 1).error, /Cannot combine --local and --remote/);
+    assert.match(runStages(['machine', 'set', 'box', '--wake-timeout', '30'], 1).error, /must configure at least one/);
+
+    // P1-1: --remote requires an environmentId so a machine cannot silently fall back to local T3
+    runStages(['machine', 'set', 'localProfile', '--local', '--base-dir', '/tmp/t3-profile']);
+    assert.match(runStages(['machine', 'set', 'localProfile', '--remote'], 1).error, /--remote requires --env-id/);
+    runStages(['machine', 'remove', 'localProfile']);
+
+    // Machine set merges fields cleanly, supports --local -> --remote and --clear-wake-url
+    const added = runStages([
+      'machine', 'set', 'workstation',
+      '--env-id', 'env-ws-1',
+      '--wake-url', 'https://ws.tail0000.ts.net:10000/__wake?json=1',
+      '--wake-timeout', '45',
+    ]);
+    assert.equal(added.action, 'machine:set');
+    assert.equal(added.entry.environmentId, 'env-ws-1');
+    assert.equal(added.entry.wakeTimeoutSec, 45);
+
+    const updated = runStages(['machine', 'set', 'workstation', '--local']);
+    assert.equal(updated.entry.environmentId, 'env-ws-1');
+    assert.equal(updated.entry.local, true);
+
+    const remoteCleared = runStages(['machine', 'set', 'workstation', '--remote', '--clear-wake-url']);
+    assert.equal('local' in remoteCleared.entry, false);
+    assert.equal('wakeUrl' in remoteCleared.entry, false);
+    assert.equal('wakeTimeoutSec' in remoteCleared.entry, false);
+    assert.equal(remoteCleared.entry.environmentId, 'env-ws-1');
+
+    // P1-2: explicit host cli saved BEFORE global t3 must survive switching global backend to t3
+    const preHostCli = runStages(['backend', 'cli', '--host', 'codex']);
+    assert.equal(preHostCli.backend, 'cli');
+    assert.equal(runStages(['backend', 'show', '--host', 'codex']).hostBackend, 'cli');
+
+    const setGlobalT3 = runStages(['backend', 't3']);
+    assert.equal(setGlobalT3.backend, 't3');
+    assert.equal(runStages(['backend', 'show']).globalBackend, 't3');
+    assert.equal(runStages(['backend', 'show', '--host', 'codex']).backend, 'cli');
+    assert.equal(runStages(['backend', 'show', '--host', 'antigravity']).backend, 't3');
+
+    // Inside a Codex host session (CODEX_THREAD_ID set), codex keeps explicit cli while globalBackend is t3
+    const codexSessionShow = JSON.parse(spawnSync(process.execPath, [stagesScript, 'backend', 'show'], {
+      env: { ...env, CODEX_THREAD_ID: 'codex-session-1' },
+      encoding: 'utf8',
+    }).stdout);
+    assert.equal(codexSessionShow.globalBackend, 't3');
+    assert.equal(codexSessionShow.backend, 'cli');
+
+    // backend reset --host codex restores inheritance from global t3
+    assert.equal(runStages(['backend', 'reset', '--host', 'codex']).backend, 't3');
+    assert.equal(runStages(['backend', 'cli', '--host', 'codex']).backend, 'cli');
+
+    // Stage with T3-only runner+machine pins backend=t3 so host cli override (codex) never crashes
+    runStages(['set', 'build', '--runner', 'pi', '--machine', 'workstation']);
+    assert.equal(runStages(['show', '--host', 'codex']).stages.build.backend, 't3');
+
+    // Cannot remove machine still referenced by a stage
+    assert.match(runStages(['machine', 'remove', 'workstation'], 1).error, /still referenced by stage\(s\): build/);
+
+    // Hand-edited stage relying solely on inherited global t3 blocks backend cli before save
+    await writeFile(path.join(dir, '.kelin', 'delegate.json'), JSON.stringify({
+      backend: 't3',
+      roles: {},
+      stages: { build: { runner: 'pi', machine: 'workstation' } },
+      machines: { workstation: { environmentId: 'env-ws-1' } },
+    }));
+    assert.match(runStages(['backend', 'cli'], 1).error, /requires --backend t3/);
+    assert.equal(runStages(['backend', 'show']).globalBackend, 't3');
+
+    // Reset build stage, then both machine remove and backend reset succeed cleanly
+    runStages(['reset', 'build']);
+    const removed = runStages(['machine', 'remove', 'workstation']);
+    assert.deepEqual(removed.machines, {});
+    assert.match(runStages(['machine', 'remove', 'workstation'], 1).error, /Unknown machine/);
+
+    runStages(['backend', 'reset']);
+    assert.equal(runStages(['backend', 'show']).globalBackend, 'cli');
+    const finalCfg = JSON.parse(await readFile(path.join(dir, '.kelin', 'delegate.json'), 'utf8'));
+    assert.equal('backend' in finalCfg, false);
+    assert.equal('machines' in finalCfg, false);
+    assert.equal('stages' in finalCfg, false);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
