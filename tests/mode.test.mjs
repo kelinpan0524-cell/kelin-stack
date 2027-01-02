@@ -1008,6 +1008,12 @@ test('mode route enforces read-only guardrail and routes lightweight playbooks (
     'deep research comparing three React state libraries',
     '只读做个开源建站工具的深度调研',
     '调研一下技术选型：SQLite 和 PostgreSQL 该选哪个',
+    '帮我做个市场调研，看看北美汽配售后市场趋势',
+    '多渠道调研一下这款开源 CRM 的真实用户口碑和踩坑',
+    '帮我做个企业背调：某供应商近年动态与行业口碑',
+    '帮我做个深度调研：对比三个开源框架的社区踩坑',
+    '调研一下海外独立站建站工具的口碑对比',
+    '文献调研一下最近两年语音端到端合成的开源进展',
   ]) {
     const deepRes = route(deepTask);
     assert.equal(deepRes.mode, 'investigate', `deep research misrouted: ${deepTask}`);
@@ -1042,10 +1048,15 @@ test('mode route enforces read-only guardrail and routes lightweight playbooks (
     '做个技术选型页面',
     '做个竞品调研页面',
     '做个深度调研的页面',
+    '做个企业背调页面',
+    '做个页面：用于企业背调',
+    '做个市场调研看板并接数据库',
+    '做个口碑调研页面',
     '做个报价计算器并调研同类产品',
     '做个报价页面并做竞品的深度调研',
     '技术选型调研后帮我实现缓存模块',
     '做个开源数据库的深度调研后帮我实现缓存模块',
+    '做个企业背调后帮我实现供应商风控表单',
   ]) {
     const writeRes = route(writeTask);
     assert.equal(writeRes.mode, 'feature', `write task misrouted: ${writeTask}`);
@@ -1128,6 +1139,7 @@ test('playbook docs, grill opener calibration, and ship PR reviewability guidanc
   const shipDoc = await readFile(path.resolve(import.meta.dirname, '..', 'skills', 'kelin-ship', 'SKILL.md'), 'utf8');
   const uiDoc = await readFile(path.resolve(import.meta.dirname, '..', 'skills', 'kelin-ui', 'SKILL.md'), 'utf8');
   const deepDoc = await readFile(path.resolve(import.meta.dirname, '..', 'skills', 'kelin-deepsearch', 'SKILL.md'), 'utf8');
+  const deepChannelsDoc = await readFile(path.resolve(import.meta.dirname, '..', 'skills', 'kelin-deepsearch', 'references', 'channels.md'), 'utf8');
 
   assert.match(modeDoc, /references\/playbooks\.md/);
   for (const name of ['investigate', 'prototype', 'resume', 'babysit']) {
@@ -1143,9 +1155,18 @@ test('playbook docs, grill opener calibration, and ship PR reviewability guidanc
   assert.match(uiDoc, /shape/);
   assert.match(uiDoc, /harden/);
   assert.match(deepDoc, /先摸清全貌，再分轨取一手证据/);
+  assert.match(deepDoc, /references\/channels\.md/);
   assert.match(deepDoc, /maxSearchAgents/);
   assert.match(deepDoc, /8 个/);
   assert.match(deepDoc, /全机同一时刻只开 1 个浏览器实例/);
+  assert.match(deepDoc, /渠道覆盖回执/);
+  assert.match(deepDoc, /Tier 1/);
+  assert.match(deepDoc, /Tier 2/);
+  assert.match(deepChannelsDoc, /开机渠道自检/);
+  assert.match(deepChannelsDoc, /六大调研场景渠道套餐/);
+  assert.match(deepChannelsDoc, /site:/);
+  assert.match(deepChannelsDoc, /RATE_LIMITED/);
+  assert.match(deepChannelsDoc, /内外数据隔离/);
   assert.match(modeDoc, /maxSearchAgents/);
 });
 

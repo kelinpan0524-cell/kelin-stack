@@ -192,7 +192,7 @@ zcode plugins install kelin-stack@kelin-stack-market
 | 需求模糊怕做偏 / 外行话说不清 | `kelin-grill` / `kelin-reframe` | 逐层问透设计树，或用专业术语重构问题并拔深视角 |
 | 许愿式 100 倍优化评审 | `kelin-100x` | 第一性原理只读找端到端极限，出依据、收益与 1–2 天最小验证 |
 | 复杂算法或高代价架构分叉 | `kelin-arena` | 隔离工作树并行赛马、跨模型盲评与手工嫁接亮点 |
-| 技术选型或竞品横评 | `kelin-deepsearch` | 分轨核验一手信源，汇总带引用结论 |
+| 技术选型、行业口碑或跨渠道调研 | `kelin-deepsearch` | 动态探测可用渠道，分轨核验一手事实与社区口碑并带引用 |
 | 疑难排错想双模型会诊 | `kelin-delegate` | 派发跨 CLI 只读会诊或查询后台 `agy` 任务 |
 | 读懂陌生模块或大型改动 | `kelin-teach` | 只读渐进叠加式讲解机制、历史取舍与递进图示 |
 | CI、钩子或规则越来越重 | `kelin-complexity` | 切斯特顿栅栏只读瘦身审计，给四分类裁决与回滚配方 |
@@ -266,7 +266,7 @@ node dev/verify-stack/scripts/installations.mjs
 
 | 阶段 | 命令列表 | 各自负责什么 |
 | --- | --- | --- |
-| **想清楚（10）** | `kelin-mode`、`kelin-product`、`kelin-grill`、`kelin-reframe`、`kelin-plan`、`kelin-deepsearch`、`kelin-map`、`kelin-legacy`、`kelin-multirepo`、`kelin-ci` | 自动编排与九条剧本路由、PRD 底线、设计树逐层拷问（`grill`）、术语重构与专家拔深（`reframe`）、含事前验尸的计划门禁、分轨深度调研、功能映射、老仓切片与多仓契约、一键接 CI |
+| **想清楚（10）** | `kelin-mode`、`kelin-product`、`kelin-grill`、`kelin-reframe`、`kelin-plan`、`kelin-deepsearch`、`kelin-map`、`kelin-legacy`、`kelin-multirepo`、`kelin-ci` | 自动编排与九条剧本路由、PRD 底线、设计树逐层拷问（`grill`）、术语重构与专家拔深（`reframe`）、含事前验尸的计划门禁、多渠道分轨深度调研、功能映射、老仓切片与多仓契约、一键接 CI |
 | **做扎实（5）** | `kelin-correctness`、`kelin-verify`、`kelin-refine`、`kelin-guard`、`kelin-safety` | 红-绿-重构 TDD 与行为边界矩阵+水测试体检、实跑验收出带指纹回执、按必要性删多余代码、bug 变防再犯检查与棘轮、高危操作拦截与编辑冻结 |
 | **交出去（12）** | `kelin-review`、`kelin-delegate`、`kelin-arena`、`kelin-audit`、`kelin-100x`、`kelin-complexity`、`kelin-ui`、`kelin-unslop`、`kelin-brief`、`kelin-ship`、`kelin-release`、`kelin-watch` | 含实跑证伪对抗的带指纹自审、跨 CLI 委托、隔离赛马嫁接（`arena`）、全仓只读体检、第一性原理 100x 优化评审、切斯特顿栅栏护栏瘦身审计、界面设计与渲染审查、去 AI 味、状态简报、分支交付预检、发版闸门、CI 盯梢 |
 | **接得住（7）** | `kelin-recall`、`kelin-teach`、`kelin-branches`、`kelin-agents`、`kelin-neat`、`kelin-reflect`、`kelin-principles` | 从仓库状态重建现场、渐进叠加式只读代码讲解（`teach`）、分支清理看板（只报不删）、`AGENTS.md` 预算体检、全仓文档口径对齐、事后复盘与长任务决策日志、十条操作底线与六条工程原则 |

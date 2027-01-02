@@ -216,6 +216,14 @@
       ]
     },
     {
+      "query": "帮我多渠道调研一下这款产品在小红书、Reddit 和官方论坛的口碑调研",
+      "expect": "kelin-deepsearch",
+      "cues": [
+        "多渠道调研",
+        "口碑调研"
+      ]
+    },
+    {
       "query": "看看分支看板，哪些本地分支已经进主干可以清理",
       "expect": "kelin-branches",
       "cues": [
